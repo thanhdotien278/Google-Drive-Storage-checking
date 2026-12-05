@@ -12,7 +12,7 @@ Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng 
 
 ## Tính năng chính
 
-- **Dùng ngay không cần cấu hình (`Zero-Config`):** Kết nối sẵn tới Shared OAuth Broker phi trạng thái tại `https://gds.3tsmart.com` — chỉ cần chạy `gdc add` và đăng nhập Google 1 lần trên trình duyệt cho mỗi tài khoản.
+- **Dùng ngay không cần cấu hình (`Zero-Config`):** Kết nối sẵn tới Shared OAuth Broker phi trạng thái tại `https://gdc.3tsmart.com` — chỉ cần chạy `gdc add` và đăng nhập Google 1 lần trên trình duyệt cho mỗi tài khoản.
 - **Kiểm tra đa tài khoản song song:** Chỉ mất ~1 giây để kiểm tra nhiều tài khoản bằng `Promise.allSettled`.
 - **Tuân thủ 100% chính sách Google:**
   - Chỉ gọi Google Drive API v3 chính thức (`GET /drive/v3/about?fields=user,storageQuota`).
@@ -23,7 +23,7 @@ Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng 
   - Tự động suy luận gói từ `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
   - Cho phép gắn nhãn thủ công (`--plan`, `--purpose`, `--expires`) và tự động phát hiện cảnh báo `⬇ was ...` nếu tài khoản bị tụt hạn mức (ví dụ hết hạn gói AI Pro rớt về 15 GB Free).
 - **Xuất dữ liệu linh hoạt:** Bảng terminal có progress bar + cảnh báo `80%`/`95%`, chi tiết `Drive / Gmail+Photos / Trash` (`--details`), `--json`, `--csv`.
-- **Bảo mật cục bộ:** Refresh token và cấu hình lưu cục bộ tại `~/.config/gds/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
+- **Bảo mật cục bộ:** Refresh token và cấu hình lưu cục bộ tại `~/.config/gdc/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
 
 ---
 
@@ -41,13 +41,13 @@ npm link
 
 Sau khi `npm link`, bạn có thể gọi lệnh `gdc` ở bất kỳ thư mục nào trong terminal.
 
-*(Nếu nâng cấp từ phiên bản cũ từng dùng lệnh `gds`, chạy `npm unlink -g google-drive-storage-checking && npm link` để gỡ symlink `gds` cũ. Các tài khoản đã lưu trong `~/.config/gds/store.json` vẫn giữ nguyên và dùng tiếp bình thường.)*
+*(Nếu nâng cấp từ phiên bản cũ từng dùng lệnh `gds`, chạy `npm unlink -g google-drive-storage-checking && npm link` để gỡ symlink `gds` cũ. Các tài khoản đã lưu tại `~/.config/gds/store.json` vẫn được `gdc` tự động đọc tương thích ngược; khi lưu mới sẽ ghi vào `~/.config/gdc/store.json`.)*
 
 ---
 
 ## Cách sử dụng nhanh (Mặc định với Shared OAuth Broker)
 
-Mặc định `gdc` sử dụng Shared OAuth Broker tại `https://gds.3tsmart.com`, nên bạn **không cần** tạo Google Cloud Project hay chạy `gdc init`.
+Mặc định `gdc` sử dụng Shared OAuth Broker tại `https://gdc.3tsmart.com`, nên bạn **không cần** tạo Google Cloud Project hay chạy `gdc init`.
 
 ### 1. Thêm các tài khoản Google (chỉ đăng nhập 1 lần/tài khoản)
 
@@ -89,16 +89,16 @@ gdc remove backup              # Thu hồi refresh token phía Google và xóa k
 
 ## Chuyển sang máy mới (không cần `gdc add` lại)
 
-Toàn bộ danh sách tài khoản, nhãn gói (`--plan`, `--purpose`, `--expires`) và `refreshToken` đều được lưu trong một file duy nhất là `~/.config/gds/store.json`. `refresh_token` của Google không khóa theo thiết bị, nên bạn có 2 lựa chọn:
+Toàn bộ danh sách tài khoản, nhãn gói (`--plan`, `--purpose`, `--expires`) và `refreshToken` đều được lưu trong một file duy nhất là `~/.config/gdc/store.json`. `refresh_token` của Google không khóa theo thiết bị, nên bạn có 2 lựa chọn:
 
 ### Cách 1: Chép `store.json` sang máy mới (nhanh nhất khi có nhiều tài khoản)
 
 1. Cài `gdc` trên máy mới (`git clone` → `npm install && npm run build && npm link`).
-2. Chép file `~/.config/gds/store.json` từ máy cũ sang đúng đường dẫn trên máy mới qua kênh an toàn (AirDrop, `scp`, USB hoặc Password Manager — **tuyệt đối không commit lên Git**).
+2. Chép file `~/.config/gdc/store.json` từ máy cũ sang đúng đường dẫn trên máy mới qua kênh an toàn (AirDrop, `scp`, USB hoặc Password Manager — **tuyệt đối không commit lên Git**).
 3. Đặt lại quyền truy cập chỉ chủ sở hữu:
    ```bash
-   mkdir -p ~/.config/gds && chmod 700 ~/.config/gds
-   chmod 600 ~/.config/gds/store.json
+   mkdir -p ~/.config/gdc && chmod 700 ~/.config/gdc
+   chmod 600 ~/.config/gdc/store.json
    ```
 4. Chạy `gdc` để kiểm tra ngay toàn bộ tài khoản mà không cần đăng nhập lại.
 
@@ -120,14 +120,14 @@ Xem hướng dẫn deploy tại [broker/README.md](broker/README.md), sau đó t
 
 ```bash
 gdc init --broker https://<your-worker>.workers.dev
-# hoặc đặt biến môi trường GDS_BROKER_URL
+# hoặc đặt biến môi trường GDC_BROKER_URL
 ```
 
 ### Tùy chọn B: BYO OAuth Credentials (Google Cloud cá nhân)
 
 Tuyệt đối **không commit** file credentials lên Git:
 
-1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gds-storage-check`).
+1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gdc-storage-check`).
 2. Vào **APIs & Services → Library**, tìm **Google Drive API** và nhấn **Enable**.
 3. Vào **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform**):
    - Chọn User Type là **External**, điền tên app và email hỗ trợ.
@@ -148,8 +148,8 @@ gdc init --file ~/Downloads/client_secret_xxx.json
 
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
-| `GDS_CONFIG_DIR` | `~/.config/gds` | Thư mục lưu `store.json` (quyền `0700` / `0600`). |
-| `GDS_BROKER_URL` | `https://gds.3tsmart.com` | Ghi đè URL của OAuth Broker (Cloudflare Worker). |
+| `GDC_CONFIG_DIR` | `~/.config/gdc` | Thư mục lưu `store.json` (quyền `0700` / `0600`; hỗ trợ đọc fallback từ `GDS_CONFIG_DIR` / `~/.config/gds`). |
+| `GDC_BROKER_URL` | `https://gdc.3tsmart.com` | Ghi đè URL của OAuth Broker (Cloudflare Worker; vẫn hỗ trợ `GDS_BROKER_URL`). |
 | `NO_COLOR` | *(trống)* | Tắt màu ANSI khi xuất bảng terminal. |
 
 ---

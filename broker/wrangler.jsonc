@@ -1,5 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // Preserved as "gds-oauth-broker" so the existing encrypted GOOGLE_CLIENT_SECRET binding remains intact.
   "name": "gds-oauth-broker",
   "main": "src/index.ts",
   // Update compatibility_date to match your installed Wrangler version if needed.
@@ -18,7 +19,7 @@
   },
   "routes": [
     {
-      "pattern": "gds.3tsmart.com",
+      "pattern": "gdc.3tsmart.com",
       "custom_domain": true
     }
   ],

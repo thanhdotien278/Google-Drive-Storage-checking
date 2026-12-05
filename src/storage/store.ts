@@ -41,8 +41,9 @@ export interface StoreData {
 
 export function getConfigDir(): string {
   return (
+    process.env.GDC_CONFIG_DIR?.trim() ||
     process.env.GDS_CONFIG_DIR?.trim() ||
-    path.join(os.homedir(), ".config", "gds")
+    path.join(os.homedir(), ".config", "gdc")
   );
 }
 
@@ -50,22 +51,34 @@ export function getStorePath(): string {
   return path.join(getConfigDir(), "store.json");
 }
 
+function getLegacyStorePath(): string {
+  return path.join(os.homedir(), ".config", "gds", "store.json");
+}
+
 function emptyStore(): StoreData {
   return { version: 1, accounts: [] };
 }
 
 export function loadStore(): StoreData {
+  const hasEnvOverride = Boolean(
+    process.env.GDC_CONFIG_DIR?.trim() || process.env.GDS_CONFIG_DIR?.trim()
+  );
   const storePath = getStorePath();
-  if (!existsSync(storePath)) {
+  const targetPath =
+    existsSync(storePath) || hasEnvOverride
+      ? storePath
+      : getLegacyStorePath();
+
+  if (!existsSync(targetPath)) {
     return emptyStore();
   }
 
-  const raw = readFileSync(storePath, "utf8");
+  const raw = readFileSync(targetPath, "utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error(`File cấu hình bị lỗi JSON tại ${storePath}`);
+    throw new Error(`File cấu hình bị lỗi JSON tại ${targetPath}`);
   }
 
   if (
@@ -73,7 +86,7 @@ export function loadStore(): StoreData {
     parsed === null ||
     !Array.isArray((parsed as StoreData).accounts)
   ) {
-    throw new Error(`Cấu trúc store không hợp lệ tại ${storePath}`);
+    throw new Error(`Cấu trúc store không hợp lệ tại ${targetPath}`);
   }
 
   const data = parsed as StoreData;

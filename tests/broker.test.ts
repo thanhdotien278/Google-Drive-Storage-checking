@@ -13,23 +13,27 @@ const ENV: BrokerEnv = {
 describe("Cloudflare Worker OAuth Broker", () => {
   it("serves landing and privacy pages for Google OAuth Branding", async () => {
     const home = await handleBrokerRequest(
-      new Request("https://gds.3tsmart.com/"),
+      new Request("https://gdc.3tsmart.com/"),
       ENV
     );
     expect(home.status).toBe(200);
     expect(home.headers.get("Content-Type")).toContain("text/html");
-    expect(await home.text()).toContain("GDS Storage Check");
+    const homeHtml = await home.text();
+    expect(homeHtml).toContain("GDC Storage Check");
+    expect(homeHtml).toContain("gdc.3tsmart.com");
 
     const privacy = await handleBrokerRequest(
-      new Request("https://gds.3tsmart.com/privacy"),
+      new Request("https://gdc.3tsmart.com/privacy"),
       ENV
     );
     expect(privacy.status).toBe(200);
     expect(privacy.headers.get("Content-Type")).toContain("text/html");
-    expect(await privacy.text()).toContain("drive.file");
+    const privacyHtml = await privacy.text();
+    expect(privacyHtml).toContain("drive.file");
+    expect(privacyHtml).toContain("gdc.3tsmart.com");
 
     const headHome = await handleBrokerRequest(
-      new Request("https://gds.3tsmart.com/", { method: "HEAD" }),
+      new Request("https://gdc.3tsmart.com/", { method: "HEAD" }),
       ENV
     );
     expect(headHome.status).toBe(200);

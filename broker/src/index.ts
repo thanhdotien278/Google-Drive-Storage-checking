@@ -44,7 +44,7 @@ const LANDING_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GDS Storage Check — Multi-Account Google Drive Quota CLI</title>
+<title>GDC Storage Check — Multi-Account Google Drive Quota CLI</title>
 <style>
   :root { color-scheme: light dark; --bg: #ffffff; --fg: #111827; --muted: #4b5563; --card: #f9fafb; --border: #e5e7eb; --accent: #2563eb; }
   @media (prefers-color-scheme: dark) {
@@ -70,7 +70,7 @@ const LANDING_HTML = `<!doctype html>
 <body>
 <main>
   <span class="badge">Open Source CLI · Stateless OAuth Broker</span>
-  <h1>GDS Storage Check</h1>
+  <h1>GDC Storage Check</h1>
   <p class="lead">Check Google Drive storage usage, free capacity, and plan tier status across multiple Google accounts in parallel from your terminal — sign in once per account.</p>
 
   <div class="card">
@@ -78,8 +78,8 @@ const LANDING_HTML = `<!doctype html>
     <ul>
       <li><strong>Least-privilege OAuth scope:</strong> Requests only the non-sensitive <code>https://www.googleapis.com/auth/drive.file</code> scope solely to query <code>GET /drive/v3/about?fields=user,storageQuota</code>.</li>
       <li><strong>Zero access to personal files:</strong> The application cannot list, read, download, or modify any personal files in your Google Drive.</li>
-      <li><strong>Stateless OAuth broker:</strong> Hosted at <code>gds.3tsmart.com</code>, it performs PKCE (<code>S256</code>) token exchange and refresh without storing or logging tokens, authorization codes, or user metadata.</li>
-      <li><strong>Local-only credentials:</strong> Refresh tokens remain strictly on your device in <code>~/.config/gds/store.json</code> with owner-only permissions (<code>0600</code>).</li>
+      <li><strong>Stateless OAuth broker:</strong> Hosted at <code>gdc.3tsmart.com</code>, it performs PKCE (<code>S256</code>) token exchange and refresh without storing or logging tokens, authorization codes, or user metadata.</li>
+      <li><strong>Local-only credentials:</strong> Refresh tokens remain strictly on your device in <code>~/.config/gdc/store.json</code> with owner-only permissions (<code>0600</code>).</li>
     </ul>
   </div>
 
@@ -105,7 +105,7 @@ const PRIVACY_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Privacy Policy — GDS Storage Check</title>
+<title>Privacy Policy — GDC Storage Check</title>
 <style>
   :root { color-scheme: light dark; --bg: #ffffff; --fg: #111827; --muted: #4b5563; --card: #f9fafb; --border: #e5e7eb; --accent: #2563eb; }
   @media (prefers-color-scheme: dark) {
@@ -123,13 +123,13 @@ const PRIVACY_HTML = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Privacy Policy — GDS Storage Check</h1>
-  <p class="meta">Effective date: December 5, 2026 · Application domain: <code>https://gds.3tsmart.com</code></p>
+  <h1>Privacy Policy — GDC Storage Check</h1>
+  <p class="meta">Effective date: December 5, 2026 · Application domain: <code>https://gdc.3tsmart.com</code></p>
 
-  <p><strong>GDS Storage Check</strong> is an open-source CLI tool paired with a stateless Cloudflare Worker OAuth broker at <code>https://gds.3tsmart.com</code>.</p>
+  <p><strong>GDC Storage Check</strong> is an open-source CLI tool paired with a stateless Cloudflare Worker OAuth broker at <code>https://gdc.3tsmart.com</code>.</p>
 
   <h2>1. Google User Data Accessed</h2>
-  <p>GDS Storage Check requests only the non-sensitive scope <code>https://www.googleapis.com/auth/drive.file</code> solely to call the official Google Drive API v3 <code>drive.about.get</code> endpoint and read:</p>
+  <p>GDC Storage Check requests only the non-sensitive scope <code>https://www.googleapis.com/auth/drive.file</code> solely to call the official Google Drive API v3 <code>drive.about.get</code> endpoint and read:</p>
   <ul>
     <li><code>user.emailAddress</code> and <code>user.displayName</code> (to identify the connected account in your local CLI table).</li>
     <li><code>storageQuota</code> (<code>limit</code>, <code>usage</code>, <code>usageInDrive</code>, <code>usageInDriveTrash</code>).</li>
@@ -137,12 +137,12 @@ const PRIVACY_HTML = `<!doctype html>
   <p>The application never reads, lists, downloads, shares, or modifies any files in your Google Drive.</p>
 
   <h2>2. Google API Services User Data Policy (Limited Use)</h2>
-  <p>GDS Storage Check's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+  <p>GDC Storage Check's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
   <h2>3. Data Storage, Processing &amp; Zero-Retention Broker</h2>
   <ul>
-    <li><strong>Local storage only:</strong> OAuth refresh tokens and account labels are stored locally on your machine in <code>~/.config/gds/store.json</code> with strict owner-only permissions (<code>0700</code> directory, <code>0600</code> file).</li>
-    <li><strong>Stateless broker:</strong> The OAuth broker at <code>gds.3tsmart.com</code> only relays PKCE (<code>S256</code>) token exchange and refresh requests to <code>https://oauth2.googleapis.com/token</code>. It does not store, cache, or log authorization codes, PKCE verifiers, refresh tokens, access tokens, or user email addresses.</li>
+    <li><strong>Local storage only:</strong> OAuth refresh tokens and account labels are stored locally on your machine in <code>~/.config/gdc/store.json</code> with strict owner-only permissions (<code>0700</code> directory, <code>0600</code> file).</li>
+    <li><strong>Stateless broker:</strong> The OAuth broker at <code>gdc.3tsmart.com</code> only relays PKCE (<code>S256</code>) token exchange and refresh requests to <code>https://oauth2.googleapis.com/token</code>. It does not store, cache, or log authorization codes, PKCE verifiers, refresh tokens, access tokens, or user email addresses.</li>
   </ul>
 
   <h2>4. Data Sharing &amp; Revoking Access</h2>

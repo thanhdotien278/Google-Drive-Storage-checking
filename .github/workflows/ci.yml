@@ -35,6 +35,6 @@ jobs:
       - name: CLI smoke check
         run: |
           TMP_DIR=$(mktemp -d)
-          GDS_CONFIG_DIR="$TMP_DIR" node dist/cli.js --help
-          GDS_CONFIG_DIR="$TMP_DIR" node dist/cli.js list
+          GDC_CONFIG_DIR="$TMP_DIR" node dist/cli.js --help
+          GDC_CONFIG_DIR="$TMP_DIR" node dist/cli.js list
           rm -rf "$TMP_DIR"
