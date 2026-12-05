@@ -3,7 +3,7 @@
   "name": "gds-oauth-broker",
   "main": "src/index.ts",
   // Update compatibility_date to match your installed Wrangler version if needed.
-  "compatibility_date": "2026-12-05",
+  "compatibility_date": "2026-04-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true,
@@ -16,9 +16,15 @@
       "head_sampling_rate": 0.05
     }
   },
+  "routes": [
+    {
+      "pattern": "gds.3tsmart.com",
+      "custom_domain": true
+    }
+  ],
   "vars": {
     // Put your public Google OAuth Desktop Client ID here.
     // Never put GOOGLE_CLIENT_SECRET here; set it via `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
-    "GOOGLE_CLIENT_ID": ""
+    "GOOGLE_CLIENT_ID": "104215769945-12evh48ggeql15b9vqc3frrhd6h2l2du.apps.googleusercontent.com"
   }
 }

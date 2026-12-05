@@ -11,6 +11,31 @@ const ENV: BrokerEnv = {
 };
 
 describe("Cloudflare Worker OAuth Broker", () => {
+  it("serves landing and privacy pages for Google OAuth Branding", async () => {
+    const home = await handleBrokerRequest(
+      new Request("https://gds.3tsmart.com/"),
+      ENV
+    );
+    expect(home.status).toBe(200);
+    expect(home.headers.get("Content-Type")).toContain("text/html");
+    expect(await home.text()).toContain("GDS Storage Check");
+
+    const privacy = await handleBrokerRequest(
+      new Request("https://gds.3tsmart.com/privacy"),
+      ENV
+    );
+    expect(privacy.status).toBe(200);
+    expect(privacy.headers.get("Content-Type")).toContain("text/html");
+    expect(await privacy.text()).toContain("drive.file");
+
+    const headHome = await handleBrokerRequest(
+      new Request("https://gds.3tsmart.com/", { method: "HEAD" }),
+      ENV
+    );
+    expect(headHome.status).toBe(200);
+    expect(headHome.headers.get("Content-Type")).toContain("text/html");
+  });
+
   it("responds to GET /health", async () => {
     const res = await handleBrokerRequest(
       new Request("https://broker.example.workers.dev/health"),
