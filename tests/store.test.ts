@@ -15,18 +15,25 @@ import {
 
 describe("local store", () => {
   let tmpDir: string;
-  const originalEnv = process.env.GDS_CONFIG_DIR;
+  const originalGdcEnv = process.env.GDC_CONFIG_DIR;
+  const originalGdsEnv = process.env.GDS_CONFIG_DIR;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(path.join(os.tmpdir(), "gds-store-test-"));
-    process.env.GDS_CONFIG_DIR = tmpDir;
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), "gdc-store-test-"));
+    process.env.GDC_CONFIG_DIR = tmpDir;
+    delete process.env.GDS_CONFIG_DIR;
   });
 
   afterEach(() => {
-    if (originalEnv === undefined) {
+    if (originalGdcEnv === undefined) {
+      delete process.env.GDC_CONFIG_DIR;
+    } else {
+      process.env.GDC_CONFIG_DIR = originalGdcEnv;
+    }
+    if (originalGdsEnv === undefined) {
       delete process.env.GDS_CONFIG_DIR;
     } else {
-      process.env.GDS_CONFIG_DIR = originalEnv;
+      process.env.GDS_CONFIG_DIR = originalGdsEnv;
     }
     rmSync(tmpDir, { recursive: true, force: true });
   });
@@ -98,7 +105,7 @@ describe("local store", () => {
       email: "team@gmail.com",
       authSource: {
         type: "broker",
-        brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+        brokerUrl: "https://gdc-oauth-broker.example.workers.dev",
       },
       refreshToken: "1//broker-refresh",
       addedAt: "2026-12-05T00:00:00.000Z",
@@ -115,17 +122,17 @@ describe("local store", () => {
 
     saveStore({
       version: 1,
-      brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+      brokerUrl: "https://gdc-oauth-broker.example.workers.dev",
       accounts: [brokerAccount, legacyAccount],
     });
 
     const loaded = loadStore();
     expect(loaded.brokerUrl).toBe(
-      "https://gds-oauth-broker.example.workers.dev"
+      "https://gdc-oauth-broker.example.workers.dev"
     );
     expect(loaded.accounts[0].authSource).toEqual({
       type: "broker",
-      brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+      brokerUrl: "https://gdc-oauth-broker.example.workers.dev",
     });
     expect(loaded.accounts[1].authSource).toBeUndefined();
   });

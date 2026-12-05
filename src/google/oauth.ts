@@ -6,7 +6,8 @@ import type { OAuthConfig } from "../storage/store.js";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 // Set deployed Cloudflare Worker URL here when publishing a shared broker.
-export const DEFAULT_BROKER_URL = "https://gds.3tsmart.com";
+export const DEFAULT_BROKER_URL = "https://gdc.3tsmart.com";
+const LEGACY_BROKER_URL = "https://gds.3tsmart.com";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -212,6 +213,11 @@ export function normalizeBrokerUrl(rawUrl: string): string {
   }
 
   return parsed.toString().replace(/\/+$/, "");
+}
+
+export function resolveAccountBrokerUrl(brokerUrl: string): string {
+  const normalized = normalizeBrokerUrl(brokerUrl);
+  return normalized === LEGACY_BROKER_URL ? DEFAULT_BROKER_URL : normalized;
 }
 
 async function parseJsonSafe<T>(res: Response): Promise<T | undefined> {

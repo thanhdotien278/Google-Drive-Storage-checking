@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { DriveApiError, fetchDriveAbout } from "../src/google/drive.js";
 import {
   AuthError,
+  DEFAULT_BROKER_URL,
   exchangeCodeViaBroker,
   fetchBrokerConfig,
   normalizeBrokerUrl,
   refreshAccessToken,
   refreshAccessTokenViaBroker,
+  resolveAccountBrokerUrl,
 } from "../src/google/oauth.js";
 
 describe("fetchDriveAbout", () => {
@@ -100,13 +102,19 @@ describe("refreshAccessToken", () => {
 
 describe("Broker OAuth client helpers", () => {
   it("normalizes valid HTTPS and local HTTP broker URLs and rejects insecure remote HTTP", () => {
-    expect(normalizeBrokerUrl("https://gds-broker.example.workers.dev/")).toBe(
-      "https://gds-broker.example.workers.dev"
+    expect(normalizeBrokerUrl("https://gdc-broker.example.workers.dev/")).toBe(
+      "https://gdc-broker.example.workers.dev"
     );
     expect(normalizeBrokerUrl("http://127.0.0.1:8787/")).toBe(
       "http://127.0.0.1:8787"
     );
     expect(() => normalizeBrokerUrl("http://example.com")).toThrow(/HTTPS/);
+    expect(resolveAccountBrokerUrl("https://gds.3tsmart.com/")).toBe(
+      DEFAULT_BROKER_URL
+    );
+    expect(resolveAccountBrokerUrl("https://custom.example.workers.dev/")).toBe(
+      "https://custom.example.workers.dev"
+    );
   });
 
   it("fetches broker config, exchanges code, and refreshes token via broker", async () => {
@@ -117,7 +125,7 @@ describe("Broker OAuth client helpers", () => {
       )
     );
     expect(
-      await fetchBrokerConfig("https://gds-broker.example.workers.dev", configFetch)
+      await fetchBrokerConfig("https://gdc-broker.example.workers.dev", configFetch)
     ).toEqual({ clientId: "cid-broker", scope: "drive.file" });
 
     const exchangeFetch = vi.fn<typeof fetch>().mockResolvedValue(
@@ -136,7 +144,7 @@ describe("Broker OAuth client helpers", () => {
           code: "code-1",
           codeVerifier: "verifier-1",
           redirectUri: "http://127.0.0.1:12345/oauth2callback",
-          brokerUrl: "https://gds-broker.example.workers.dev",
+          brokerUrl: "https://gdc-broker.example.workers.dev",
         },
         exchangeFetch
       )
@@ -156,7 +164,7 @@ describe("Broker OAuth client helpers", () => {
       await refreshAccessTokenViaBroker(
         {
           refreshToken: "1//ref-broker",
-          brokerUrl: "https://gds-broker.example.workers.dev",
+          brokerUrl: "https://gdc-broker.example.workers.dev",
         },
         refreshOkFetch
       )
@@ -172,7 +180,7 @@ describe("Broker OAuth client helpers", () => {
       refreshAccessTokenViaBroker(
         {
           refreshToken: "1//revoked",
-          brokerUrl: "https://gds-broker.example.workers.dev",
+          brokerUrl: "https://gdc-broker.example.workers.dev",
         },
         refreshInvalidFetch
       )

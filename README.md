@@ -14,7 +14,7 @@ A lightweight terminal CLI to check used space, free space, and subscription tie
 
 ## Features
 
-- **Zero-Config out of the box:** Connects by default to the stateless Shared OAuth Broker at `https://gds.3tsmart.com` — run `gdc add`, approve once in your browser, and check anytime without re-authenticating.
+- **Zero-Config out of the box:** Connects by default to the stateless Shared OAuth Broker at `https://gdc.3tsmart.com` — run `gdc add`, approve once in your browser, and check anytime without re-authenticating.
 - **Parallel multi-account checks:** Queries all configured accounts concurrently via `Promise.allSettled`.
 - **100% Google Policy compliant:**
   - Uses only the official Google Drive API v3 endpoint (`GET /drive/v3/about?fields=user,storageQuota`).
@@ -25,7 +25,7 @@ A lightweight terminal CLI to check used space, free space, and subscription tie
   - Automatically infers plan tiers from `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
   - Supports custom labels (`--plan`, `--purpose`, `--expires`) and warns (`⬇ was ...`) if an account's live quota drops below its expected tier (e.g., an expired AI Pro plan falling back to 15 GB Free).
 - **Flexible output:** Colorized terminal table with progress bars and `80%`/`95%` alerts, Drive / Gmail+Photos / Trash breakdown (`--details`), `--json`, and `--csv`.
-- **Local-only credential storage:** Refresh tokens and settings are stored locally in `~/.config/gds/store.json` with strict owner-only permissions (`0700` directory, `0600` file).
+- **Local-only credential storage:** Refresh tokens and settings are stored locally in `~/.config/gdc/store.json` with strict owner-only permissions (`0700` directory, `0600` file).
 
 ---
 
@@ -43,13 +43,13 @@ npm link
 
 After `npm link`, `gdc` is available globally in your terminal.
 
-*(Upgrading from an older build that linked `gds`? Run `npm unlink -g google-drive-storage-checking && npm link` to remove the old `gds` shim. Existing accounts in `~/.config/gds/store.json` remain intact.)*
+*(Upgrading from an older build that linked `gds`? Run `npm unlink -g google-drive-storage-checking && npm link` to remove the old `gds` shim. Legacy accounts in `~/.config/gds/store.json` are still read automatically for backward compatibility and saved to `~/.config/gdc/store.json` on update.)*
 
 ---
 
 ## Usage (Zero-Config Default Broker)
 
-By default, `gdc` uses the Shared OAuth Broker at `https://gds.3tsmart.com`, so **no Google Cloud Project or `gdc init` setup is required**.
+By default, `gdc` uses the Shared OAuth Broker at `https://gdc.3tsmart.com`, so **no Google Cloud Project or `gdc init` setup is required**.
 
 ```bash
 # 1. Authenticate each Google account once in your browser
@@ -75,16 +75,16 @@ gdc remove backup            # Revokes refresh token and removes local entry
 
 ## Moving to a New Machine (No Need to Re-Add)
 
-All saved accounts, custom tags (`--plan`, `--purpose`, `--expires`), and `refreshToken` values live in a single file: `~/.config/gds/store.json`. Google refresh tokens are not bound to a specific device, so you have two options:
+All saved accounts, custom tags (`--plan`, `--purpose`, `--expires`), and `refreshToken` values live in a single file: `~/.config/gdc/store.json`. Google refresh tokens are not bound to a specific device, so you have two options:
 
 ### Option 1: Copy `store.json` (fastest when migrating many accounts)
 
 1. Install `gdc` on the new machine (`git clone` → `npm install && npm run build && npm link`).
-2. Transfer `~/.config/gds/store.json` from the old machine to `~/.config/gds/store.json` on the new machine using a private channel (AirDrop, `scp`, USB, or a password manager — **never commit it to Git**).
+2. Transfer `~/.config/gdc/store.json` from the old machine to `~/.config/gdc/store.json` on the new machine using a private channel (AirDrop, `scp`, USB, or a password manager — **never commit it to Git**).
 3. Restore strict owner-only permissions:
    ```bash
-   mkdir -p ~/.config/gds && chmod 700 ~/.config/gds
-   chmod 600 ~/.config/gds/store.json
+   mkdir -p ~/.config/gdc && chmod 700 ~/.config/gdc
+   chmod 600 ~/.config/gdc/store.json
    ```
 4. Run `gdc` to check all accounts immediately without re-authenticating.
 
@@ -106,14 +106,14 @@ Follow [broker/README.md](broker/README.md) to deploy your Worker, then point th
 
 ```bash
 gdc init --broker https://<your-worker>.workers.dev
-# or set the GDS_BROKER_URL environment variable
+# or set the GDC_BROKER_URL environment variable
 ```
 
 ### Option B: BYO OAuth Credentials (Personal Google Cloud Project)
 
 Never commit credentials to Git:
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a new project (e.g., `gds-storage-check`).
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a new project (e.g., `gdc-storage-check`).
 2. Go to **APIs & Services → Library**, search for **Google Drive API**, and click **Enable**.
 3. Go to **APIs & Services → OAuth consent screen** (or **Google Auth Platform**):
    - Choose **External**, fill in app name and support email.
@@ -134,8 +134,8 @@ gdc init --file ~/Downloads/client_secret_xxx.json
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `GDS_CONFIG_DIR` | `~/.config/gds` | Directory where `store.json` is saved (`0700` dir, `0600` file). |
-| `GDS_BROKER_URL` | `https://gds.3tsmart.com` | Overrides the OAuth Broker URL (Cloudflare Worker). |
+| `GDC_CONFIG_DIR` | `~/.config/gdc` | Directory where `store.json` is saved (`0700` dir, `0600` file; also falls back to legacy `GDS_CONFIG_DIR` / `~/.config/gds`). |
+| `GDC_BROKER_URL` | `https://gdc.3tsmart.com` | Overrides the OAuth Broker URL (Cloudflare Worker; also accepts `GDS_BROKER_URL`). |
 | `NO_COLOR` | *(unset)* | Disables ANSI colors in terminal output when set. |
 
 ---

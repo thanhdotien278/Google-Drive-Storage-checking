@@ -1,8 +1,8 @@
-# GDS OAuth Broker (Cloudflare Worker — Option A2)
+# GDC OAuth Broker (Cloudflare Worker — Option A2)
 
 Worker phi trạng thái (stateless) giúp `gdc` chạy xác thực OAuth 2.0 cho nhiều người dùng mà **không phải tự tạo Google Cloud Project** và **không lộ `GOOGLE_CLIENT_SECRET`** trong CLI/Git.
 
-Worker **không lưu trữ** `refresh_token`, `access_token`, `code`, `code_verifier` hay dữ liệu tài khoản Google nào; mọi token chỉ lưu cục bộ trên máy người dùng (`~/.config/gds/store.json`).
+Worker **không lưu trữ** `refresh_token`, `access_token`, `code`, `code_verifier` hay dữ liệu tài khoản Google nào; mọi token chỉ lưu cục bộ trên máy người dùng (`~/.config/gdc/store.json`).
 
 ## Các endpoint
 
@@ -48,7 +48,7 @@ cd broker
   gdc init --broker https://<your-worker>.workers.dev
   gdc add personal
   ```
-  Hoặc đặt biến môi trường `GDS_BROKER_URL=https://<your-worker>.workers.dev`.
+  Hoặc đặt biến môi trường `GDC_BROKER_URL=https://<your-worker>.workers.dev`.
 - **Khi phát hành bản public:** Maintainer có thể gán URL Worker vào `DEFAULT_BROKER_URL` trong `src/google/oauth.ts` để người dùng chạy thẳng `gdc add` mà không cần `gdc init`.
 
 ### 4. Gửi Google OAuth App Verification (miễn phí, không cần CASA)

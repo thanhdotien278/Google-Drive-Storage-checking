@@ -11,6 +11,7 @@ import {
   normalizeBrokerUrl,
   refreshAccessToken,
   refreshAccessTokenViaBroker,
+  resolveAccountBrokerUrl,
   revokeToken,
 } from "./google/oauth.js";
 import {
@@ -80,7 +81,8 @@ async function promptText(question: string): Promise<string> {
 }
 
 function resolveActiveAuthProvider(store: StoreData): AuthProvider | undefined {
-  const envBroker = process.env.GDS_BROKER_URL?.trim();
+  const envBroker =
+    process.env.GDC_BROKER_URL?.trim() || process.env.GDS_BROKER_URL?.trim();
   if (envBroker) {
     return { type: "broker", brokerUrl: normalizeBrokerUrl(envBroker) };
   }
@@ -148,7 +150,7 @@ async function handleAdd(
   const provider = resolveActiveAuthProvider(store);
   if (!provider) {
     throw new Error(
-      "Chưa cấu hình OAuth. Hãy chạy `gdc init --broker <url>` (hoặc đặt GDS_BROKER_URL) hay `gdc init --file <client_secret.json>`."
+      "Chưa cấu hình OAuth. Hãy chạy `gdc init --broker <url>` (hoặc đặt GDC_BROKER_URL) hay `gdc init --file <client_secret.json>`."
     );
   }
 
@@ -230,7 +232,7 @@ async function checkSingleAccount(
     if (source.type === "broker") {
       ({ accessToken } = await refreshAccessTokenViaBroker({
         refreshToken: account.refreshToken,
-        brokerUrl: source.brokerUrl,
+        brokerUrl: resolveAccountBrokerUrl(source.brokerUrl),
       }));
     } else {
       if (!store.oauth) {
