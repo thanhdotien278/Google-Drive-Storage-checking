@@ -87,6 +87,29 @@ gdc remove backup              # Thu hồi refresh token phía Google và xóa k
 
 ---
 
+## Chuyển sang máy mới (không cần `gdc add` lại)
+
+Toàn bộ danh sách tài khoản, nhãn gói (`--plan`, `--purpose`, `--expires`) và `refreshToken` đều được lưu trong một file duy nhất là `~/.config/gds/store.json`. `refresh_token` của Google không khóa theo thiết bị, nên bạn có 2 lựa chọn:
+
+### Cách 1: Chép `store.json` sang máy mới (nhanh nhất khi có nhiều tài khoản)
+
+1. Cài `gdc` trên máy mới (`git clone` → `npm install && npm run build && npm link`).
+2. Chép file `~/.config/gds/store.json` từ máy cũ sang đúng đường dẫn trên máy mới qua kênh an toàn (AirDrop, `scp`, USB hoặc Password Manager — **tuyệt đối không commit lên Git**).
+3. Đặt lại quyền truy cập chỉ chủ sở hữu:
+   ```bash
+   mkdir -p ~/.config/gds && chmod 700 ~/.config/gds
+   chmod 600 ~/.config/gds/store.json
+   ```
+4. Chạy `gdc` để kiểm tra ngay toàn bộ tài khoản mà không cần đăng nhập lại.
+
+> **Lưu ý nếu dùng chung 1 file `store.json` trên 2 máy:** Mặc định `gdc remove <alias>` sẽ thu hồi token phía Google khiến máy còn lại cũng mất quyền. Nếu chỉ muốn gỡ tài khoản khỏi một máy, hãy dùng `gdc remove <alias> --no-revoke`.
+
+### Cách 2: Đăng nhập mới trên máy mới
+
+Nếu chỉ có ít tài khoản hoặc muốn mỗi máy dùng một `refresh_token` độc lập, cài `gdc` trên máy mới rồi chạy thẳng `gdc add <alias>`.
+
+---
+
 ## Tùy chọn nâng cao: Custom Broker hoặc BYO OAuth Credentials
 
 Mặc định không cần làm bước này. Chỉ dùng khi bạn muốn tự deploy OAuth Broker riêng hoặc tự quản lý Google Cloud Project quota của chính mình.

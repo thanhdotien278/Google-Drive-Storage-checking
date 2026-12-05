@@ -73,6 +73,29 @@ gdc remove backup            # Revokes refresh token and removes local entry
 
 ---
 
+## Moving to a New Machine (No Need to Re-Add)
+
+All saved accounts, custom tags (`--plan`, `--purpose`, `--expires`), and `refreshToken` values live in a single file: `~/.config/gds/store.json`. Google refresh tokens are not bound to a specific device, so you have two options:
+
+### Option 1: Copy `store.json` (fastest when migrating many accounts)
+
+1. Install `gdc` on the new machine (`git clone` → `npm install && npm run build && npm link`).
+2. Transfer `~/.config/gds/store.json` from the old machine to `~/.config/gds/store.json` on the new machine using a private channel (AirDrop, `scp`, USB, or a password manager — **never commit it to Git**).
+3. Restore strict owner-only permissions:
+   ```bash
+   mkdir -p ~/.config/gds && chmod 700 ~/.config/gds
+   chmod 600 ~/.config/gds/store.json
+   ```
+4. Run `gdc` to check all accounts immediately without re-authenticating.
+
+> **Note when sharing one `store.json` across two machines:** By default, `gdc remove <alias>` revokes the refresh token on Google's side as well. To remove an account from one machine only, pass `--no-revoke` (`gdc remove <alias> --no-revoke`).
+
+### Option 2: Sign in fresh on the new machine
+
+If you prefer independent per-device refresh tokens, install `gdc` on the new machine and run `gdc add <alias>` directly.
+
+---
+
 ## Advanced: Custom Broker or BYO OAuth Credentials
 
 Only needed if you want to self-host your own broker or manage your own Google Cloud Project quota.
