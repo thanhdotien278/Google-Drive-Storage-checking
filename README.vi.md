@@ -40,9 +40,22 @@ Sau khi `npm link`, bạn có thể gọi lệnh `gds` ở bất kỳ thư mục
 
 ---
 
-## Hướng dẫn thiết lập Google Cloud OAuth (chỉ làm 1 lần)
+## Hướng dẫn thiết lập OAuth (chọn 1 trong 2 chế độ)
 
-Ứng dụng sử dụng mô hình **BYO OAuth Credentials** (bạn tự tạo Client ID miễn phí trên Google Cloud Project của riêng bạn; **tuyệt đối không commit file credentials lên Git**):
+### Chế độ 1: Shared OAuth Broker — Khuyên dùng cho người dùng phổ thông
+
+Người dùng **không cần tự tạo Google Cloud Project**; chỉ cần trỏ CLI tới một Cloudflare Worker OAuth Broker (xem hướng dẫn deploy cho maintainer tại [broker/README.md](broker/README.md)):
+
+```bash
+gds init --broker https://<your-worker>.workers.dev
+# hoặc đặt biến môi trường GDS_BROKER_URL
+```
+
+Sau khi cấu hình `DEFAULT_BROKER_URL` trong bản phát hành hoặc chạy `gds init --broker`, người dùng chỉ cần `gds add` và bấm cho phép trên trình duyệt 1 lần duy nhất cho mỗi tài khoản.
+
+### Chế độ 2: BYO OAuth Credentials (Tùy chọn cho người dùng nâng cao)
+
+Nếu muốn tự quản lý quota Google Cloud Project của riêng mình (tuyệt đối không commit file credentials lên Git):
 
 1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gds-storage-check`).
 2. Vào **APIs & Services → Library**, tìm **Google Drive API** và nhấn **Enable**.
@@ -59,9 +72,13 @@ Sau khi `npm link`, bạn có thể gọi lệnh `gds` ở bất kỳ thư mục
 
 ## Cách sử dụng
 
-### 1. Khởi tạo OAuth Credentials
+### 1. Khởi tạo OAuth (Broker hoặc BYO)
 
 ```bash
+# Dùng OAuth Broker (không cần tự tạo Google Cloud Project)
+gds init --broker https://<your-worker>.workers.dev
+
+# Hoặc dùng BYO Client Secrets cá nhân
 gds init --file ~/Downloads/client_secret_xxx.json
 ```
 
@@ -106,6 +123,7 @@ gds remove backup              # Thu hồi refresh token phía Google và xóa k
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
 | `GDS_CONFIG_DIR` | `~/.config/gds` | Thư mục lưu `store.json` (quyền `0700` / `0600`). |
+| `GDS_BROKER_URL` | *(trống)* | Ghi đè URL của OAuth Broker (Cloudflare Worker). |
 | `NO_COLOR` | *(trống)* | Tắt màu ANSI khi xuất bảng terminal. |
 
 ---

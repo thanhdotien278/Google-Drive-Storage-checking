@@ -91,4 +91,42 @@ describe("local store", () => {
       clientSecret: "sec-2",
     });
   });
+
+  it("persists brokerUrl and per-account authSource while preserving legacy accounts", () => {
+    const brokerAccount: AccountRecord = {
+      alias: "team",
+      email: "team@gmail.com",
+      authSource: {
+        type: "broker",
+        brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+      },
+      refreshToken: "1//broker-refresh",
+      addedAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    const legacyAccount: AccountRecord = {
+      alias: "legacy",
+      email: "legacy@gmail.com",
+      refreshToken: "1//legacy-refresh",
+      addedAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    saveStore({
+      version: 1,
+      brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+      accounts: [brokerAccount, legacyAccount],
+    });
+
+    const loaded = loadStore();
+    expect(loaded.brokerUrl).toBe(
+      "https://gds-oauth-broker.example.workers.dev"
+    );
+    expect(loaded.accounts[0].authSource).toEqual({
+      type: "broker",
+      brokerUrl: "https://gds-oauth-broker.example.workers.dev",
+    });
+    expect(loaded.accounts[1].authSource).toBeUndefined();
+  });
 });

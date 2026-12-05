@@ -42,9 +42,20 @@ After `npm link`, `gds` is available globally in your terminal.
 
 ---
 
-## Google Cloud OAuth Setup (One-Time)
+## OAuth Setup (Choose One Mode)
 
-`gds` follows the **Bring Your Own (BYO) OAuth Credentials** model. Each user creates a free Google Cloud Project and Desktop OAuth Client ID (never commit credentials to Git):
+### Mode 1: Shared OAuth Broker — Recommended for Non-Tech Users
+
+End users **do not need to create a Google Cloud Project**; point the CLI to a stateless Cloudflare Worker OAuth Broker (maintainer deployment guide in [broker/README.md](broker/README.md)):
+
+```bash
+gds init --broker https://<your-worker>.workers.dev
+# or set the GDS_BROKER_URL environment variable
+```
+
+### Mode 2: BYO OAuth Credentials (Optional Power-User Mode)
+
+If you prefer managing your own Google Cloud Project quota (never commit credentials to Git):
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a new project (e.g., `gds-storage-check`).
 2. Go to **APIs & Services → Library**, search for **Google Drive API**, and click **Enable**.
@@ -62,8 +73,9 @@ After `npm link`, `gds` is available globally in your terminal.
 ## Usage
 
 ```bash
-# 1. Configure OAuth credentials once
-gds init --file ~/Downloads/client_secret_xxx.json
+# 1. Configure OAuth once (Broker or BYO)
+gds init --broker https://<your-worker>.workers.dev
+# or: gds init --file ~/Downloads/client_secret_xxx.json
 
 # 2. Authenticate each Google account once
 gds add personal --purpose "Personal" --plan "AI Pro"
@@ -89,6 +101,7 @@ gds remove backup            # Revokes refresh token and removes local entry
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `GDS_CONFIG_DIR` | `~/.config/gds` | Directory where `store.json` is saved (`0700` dir, `0600` file). |
+| `GDS_BROKER_URL` | *(unset)* | Overrides the OAuth Broker URL (Cloudflare Worker). |
 | `NO_COLOR` | *(unset)* | Disables ANSI colors in terminal output when set. |
 
 ---

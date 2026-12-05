@@ -7,3 +7,5 @@ tokens.json
 store.json
 *.key
 .DS_Store
+.dev.vars
+.wrangler/

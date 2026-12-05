@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gds-oauth-broker",
+  "main": "src/index.ts",
+  // Update compatibility_date to match your installed Wrangler version if needed.
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "vars": {
+    // Put your public Google OAuth Desktop Client ID here.
+    // Never put GOOGLE_CLIENT_SECRET here; set it via `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+    "GOOGLE_CLIENT_ID": ""
+  }
+}

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { DriveApiError, fetchDriveAbout } from "../src/google/drive.js";
-import { AuthError, refreshAccessToken } from "../src/google/oauth.js";
+import {
+  AuthError,
+  exchangeCodeViaBroker,
+  fetchBrokerConfig,
+  normalizeBrokerUrl,
+  refreshAccessToken,
+  refreshAccessTokenViaBroker,
+} from "../src/google/oauth.js";
 
 describe("fetchDriveAbout", () => {
   it("parses user and storageQuota from Drive API v3 response", async () => {
@@ -83,6 +90,91 @@ describe("refreshAccessToken", () => {
           oauth: { clientId: "cid", clientSecret: "csec" },
         },
         mockFetch
+      )
+    ).rejects.toMatchObject({
+      name: "AuthError",
+      code: "INVALID_GRANT",
+    } satisfies Partial<AuthError>);
+  });
+});
+
+describe("Broker OAuth client helpers", () => {
+  it("normalizes valid HTTPS and local HTTP broker URLs and rejects insecure remote HTTP", () => {
+    expect(normalizeBrokerUrl("https://gds-broker.example.workers.dev/")).toBe(
+      "https://gds-broker.example.workers.dev"
+    );
+    expect(normalizeBrokerUrl("http://127.0.0.1:8787/")).toBe(
+      "http://127.0.0.1:8787"
+    );
+    expect(() => normalizeBrokerUrl("http://example.com")).toThrow(/HTTPS/);
+  });
+
+  it("fetches broker config, exchanges code, and refreshes token via broker", async () => {
+    const configFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({ clientId: "cid-broker", scope: "drive.file" }),
+        { status: 200 }
+      )
+    );
+    expect(
+      await fetchBrokerConfig("https://gds-broker.example.workers.dev", configFetch)
+    ).toEqual({ clientId: "cid-broker", scope: "drive.file" });
+
+    const exchangeFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          accessToken: "acc-broker",
+          refreshToken: "1//ref-broker",
+          expiresIn: 3600,
+        }),
+        { status: 200 }
+      )
+    );
+    expect(
+      await exchangeCodeViaBroker(
+        {
+          code: "code-1",
+          codeVerifier: "verifier-1",
+          redirectUri: "http://127.0.0.1:12345/oauth2callback",
+          brokerUrl: "https://gds-broker.example.workers.dev",
+        },
+        exchangeFetch
+      )
+    ).toEqual({
+      accessToken: "acc-broker",
+      refreshToken: "1//ref-broker",
+      expiresIn: 3600,
+    });
+
+    const refreshOkFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({ accessToken: "acc-fresh", expiresIn: 3600 }),
+        { status: 200 }
+      )
+    );
+    expect(
+      await refreshAccessTokenViaBroker(
+        {
+          refreshToken: "1//ref-broker",
+          brokerUrl: "https://gds-broker.example.workers.dev",
+        },
+        refreshOkFetch
+      )
+    ).toEqual({ accessToken: "acc-fresh", expiresIn: 3600 });
+
+    const refreshInvalidFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: "invalid_grant", error_description: "Revoked" }),
+        { status: 400 }
+      )
+    );
+    await expect(
+      refreshAccessTokenViaBroker(
+        {
+          refreshToken: "1//revoked",
+          brokerUrl: "https://gds-broker.example.workers.dev",
+        },
+        refreshInvalidFetch
       )
     ).rejects.toMatchObject({
       name: "AuthError",

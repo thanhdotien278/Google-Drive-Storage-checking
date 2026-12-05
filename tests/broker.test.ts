@@ -1,0 +1,157 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  type BrokerEnv,
+  DRIVE_SCOPE,
+  handleBrokerRequest,
+} from "../broker/src/index.js";
+
+const ENV: BrokerEnv = {
+  GOOGLE_CLIENT_ID: "public-client-id.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "super-secret-value",
+};
+
+describe("Cloudflare Worker OAuth Broker", () => {
+  it("responds to GET /health", async () => {
+    const res = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/health"),
+      ENV
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it("returns clientId and scope on GET /oauth/config without leaking client secret", async () => {
+    const res = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/oauth/config"),
+      ENV
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(ENV.GOOGLE_CLIENT_SECRET);
+    expect(JSON.parse(text)).toEqual({
+      clientId: ENV.GOOGLE_CLIENT_ID,
+      scope: DRIVE_SCOPE,
+    });
+  });
+
+  it("returns 500 broker_misconfigured when env secrets are missing", async () => {
+    const res = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/oauth/config"),
+      { GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" }
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "broker_misconfigured" });
+  });
+
+  it("rejects non-loopback redirectUri on POST /oauth/exchange", async () => {
+    const verifier = "v".repeat(43);
+    const badUris = [
+      "https://evil.com/oauth2callback",
+      "http://127.0.0.1:8080/wrong",
+      "http://localhost:8080/oauth2callback",
+    ];
+
+    for (const redirectUri of badUris) {
+      const res = await handleBrokerRequest(
+        new Request("https://broker.example.workers.dev/oauth/exchange", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: "auth-code",
+            codeVerifier: verifier,
+            redirectUri,
+          }),
+        }),
+        ENV
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_request" });
+    }
+  });
+
+  it("exchanges valid loopback authorization code with client_secret", async () => {
+    const verifier = "v".repeat(43);
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          access_token: "access-123",
+          refresh_token: "1//refresh-123",
+          expires_in: 3600,
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/oauth/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: "auth-code",
+          codeVerifier: verifier,
+          redirectUri: "http://127.0.0.1:54321/oauth2callback",
+        }),
+      }),
+      ENV,
+      mockFetch
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      accessToken: "access-123",
+      refreshToken: "1//refresh-123",
+      expiresIn: 3600,
+    });
+
+    const [, init] = mockFetch.mock.calls[0];
+    const params = new URLSearchParams(String(init?.body));
+    expect(params.get("client_id")).toBe(ENV.GOOGLE_CLIENT_ID);
+    expect(params.get("client_secret")).toBe(ENV.GOOGLE_CLIENT_SECRET);
+    expect(params.get("redirect_uri")).toBe("http://127.0.0.1:54321/oauth2callback");
+  });
+
+  it("refreshes token and propagates invalid_grant errors", async () => {
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({ access_token: "fresh-token", expires_in: 3600 }),
+        { status: 200 }
+      )
+    );
+
+    const okRes = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/oauth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: "1//refresh" }),
+      }),
+      ENV,
+      okFetch
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({
+      accessToken: "fresh-token",
+      expiresIn: 3600,
+    });
+
+    const errFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "invalid_grant",
+          error_description: "Token has been revoked.",
+        }),
+        { status: 400 }
+      )
+    );
+    const errRes = await handleBrokerRequest(
+      new Request("https://broker.example.workers.dev/oauth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: "1//revoked" }),
+      }),
+      ENV,
+      errFetch
+    );
+    expect(errRes.status).toBe(400);
+    expect(await errRes.json()).toMatchObject({ error: "invalid_grant" });
+  });
+});
