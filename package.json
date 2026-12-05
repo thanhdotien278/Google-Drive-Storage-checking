@@ -1,6 +1,6 @@
 {
   "name": "google-drive-storage-checking",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "CLI tool to check Google Drive storage quota and plan tier across multiple accounts without signing in repeatedly.",
   "bin": {

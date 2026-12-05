@@ -412,7 +412,7 @@ program
   .description(
     "Kiểm tra nhanh dung lượng và trạng thái nhiều tài khoản Google Drive trên terminal."
   )
-  .version("0.1.0");
+  .version("1.0.0");
 
 program
   .command("init")
