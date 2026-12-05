@@ -38,6 +38,26 @@ describe("Cloudflare Worker OAuth Broker", () => {
     );
     expect(headHome.status).toBe(200);
     expect(headHome.headers.get("Content-Type")).toContain("text/html");
+    expect(homeHtml).toContain("/faq");
+
+    const faq = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/faq"),
+      ENV
+    );
+    expect(faq.status).toBe(200);
+    expect(faq.headers.get("Content-Type")).toContain("text/html");
+    const faqHtml = await faq.text();
+    expect(faqHtml).toContain("What happens if");
+    expect(faqHtml).toContain("myaccount.google.com/permissions");
+    expect(faqHtml).toContain("Nếu bị lộ file");
+    expect(faqHtml).toContain("gdc remove");
+
+    const headFaq = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/faq", { method: "HEAD" }),
+      ENV
+    );
+    expect(headFaq.status).toBe(200);
+    expect(headFaq.headers.get("Content-Type")).toContain("text/html");
   });
 
   it("responds to GET /health", async () => {

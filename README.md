@@ -148,6 +148,28 @@ Google does not provide a public REST API returning the commercial marketing nam
 
 ---
 
+## FAQ
+
+### What happens if `~/.config/gdc/store.json` is leaked?
+
+The impact is much lower than leaking your Google password or browser cookies, but you should still revoke the exposed tokens immediately. See the bilingual web FAQ at [gdc.3tsmart.com/faq#en](https://gdc.3tsmart.com/faq#en).
+
+1. **What an attacker CANNOT do (enforced by the minimal `drive.file` scope):**
+   - Cannot sign in to your Google account, change your password, or alter 2FA settings.
+   - Cannot read, list, download, modify, or delete any existing personal files in your Google Drive.
+   - Cannot access Gmail, Google Photos, Calendar, Contacts, or billing information.
+2. **What an attacker CAN do with `store.json`:**
+   - Read the `email`, `alias`, `purpose`, `manualPlan`, and `expiresAt` metadata stored in the file.
+   - Query Drive storage quota for those connected accounts.
+   - Upload spam files that consume Drive storage (since `drive.file` permits creating new files and modifying/deleting files created by the same app).
+   - *(If using BYO mode)* Extract your personal Google Cloud `clientId` / `clientSecret` and consume your API quota.
+3. **Immediate recovery steps:**
+   - Run `gdc remove <alias>` for each affected account (revokes the refresh token with Google), **or** open [Google Account Permissions](https://myaccount.google.com/permissions) → select **GDC Storage Check** → remove access.
+   - *(If using BYO mode)* Delete the exposed OAuth Client in Google Cloud Console and create a new one.
+   - Run `gdc add <alias>` again to issue fresh, clean tokens.
+
+---
+
 ## Development & Community
 
 - Run build & tests: `npm run build && npx vitest run --reporter=verbose`

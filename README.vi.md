@@ -163,6 +163,28 @@ Google không cung cấp Public API chính thức trả về tên thương mại
 
 ---
 
+## Câu hỏi thường gặp (FAQ)
+
+### Nếu bị lộ file `~/.config/gdc/store.json` thì sẽ bị sao?
+
+Mức độ ảnh hưởng nhẹ hơn nhiều so với lộ mật khẩu hay cookie phiên đăng nhập, nhưng vẫn cần thu hồi token ngay lập tức. Xem bản web song ngữ tại [gdc.3tsmart.com/faq#vi](https://gdc.3tsmart.com/faq#vi).
+
+1. **Kẻ xấu KHÔNG làm được gì (nhờ scope tối thiểu `drive.file`):**
+   - Không đăng nhập được vào tài khoản Google, không đổi được mật khẩu hay 2FA.
+   - Không đọc, liệt kê, tải về, sửa hay xóa bất kỳ file cá nhân nào đã có sẵn trên Google Drive.
+   - Không truy cập được Gmail, Google Photos, Calendar, Contacts hay thanh toán.
+2. **Kẻ xấu LÀM ĐƯỢC gì với `store.json`:**
+   - Đọc danh sách `email`, `alias`, ghi chú `purpose`, gói `manualPlan` và ngày hết hạn `expiresAt` lưu trong file.
+   - Xem dung lượng Drive của các tài khoản đó.
+   - Upload file rác làm đầy bộ nhớ Drive (vì scope `drive.file` cho phép tạo file mới và sửa/xóa các file do chính ứng dụng tạo).
+   - *(Nếu dùng chế độ BYO)* Lấy được `clientId` / `clientSecret` của Google Cloud Project cá nhân để dùng ké quota API.
+3. **Cách xử lý ngay lập tức:**
+   - Chạy `gdc remove <alias>` cho từng tài khoản (gọi API thu hồi token phía Google), **hoặc** vào [Google Account Permissions](https://myaccount.google.com/permissions) → chọn **GDC Storage Check** → thu hồi quyền truy cập.
+   - *(Nếu dùng BYO)* Xóa OAuth Client cũ trong Google Cloud Console và tạo cặp mới.
+   - Sau khi thu hồi xong, chạy lại `gdc add <alias>` để cấp bộ token mới hoàn toàn sạch.
+
+---
+
 ## Phát triển & Kiểm thử
 
 ```bash

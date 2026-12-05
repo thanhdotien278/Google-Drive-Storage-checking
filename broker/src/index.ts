@@ -88,6 +88,7 @@ const LANDING_HTML = `<!doctype html>
 gdc check --details</code></pre>
 
   <p>
+    <a href="/faq">FAQ (EN / VI)</a> &middot;
     <a href="/privacy">Privacy Policy</a> &middot;
     <a href="https://github.com/thanhdotien278/Google-Drive-Storage-checking">Source Code on GitHub</a> &middot;
     <a href="/health">Broker Health</a>
@@ -149,7 +150,76 @@ const PRIVACY_HTML = `<!doctype html>
   <p>No Google user data is sold, shared, or transferred to third parties or used for advertising. You can revoke access and delete local tokens at any time by running <code>gdc remove &lt;alias&gt;</code> or visiting <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</p>
 
   <h2>5. Contact</h2>
-  <p>Questions or privacy requests: <a href="mailto:tienthanhapp278@gmail.com">tienthanhapp278@gmail.com</a> · <a href="/">Home</a></p>
+  <p>Questions or privacy requests: <a href="mailto:tienthanhapp278@gmail.com">tienthanhapp278@gmail.com</a> · <a href="/">Home</a> · <a href="/faq">FAQ (EN / VI)</a></p>
+</main>
+</body>
+</html>`;
+
+const FAQ_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FAQ — GDC Storage Check</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #111827; --muted: #4b5563; --card: #f9fafb; --border: #e5e7eb; --accent: #2563eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1020; --fg: #f3f4f6; --muted: #9ca3af; --card: #111827; --border: #1f2937; --accent: #60a5fa; }
+  }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.65; }
+  main { max-width: 720px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 28px; margin-bottom: 6px; }
+  h2 { font-size: 20px; margin-top: 28px; }
+  h3 { font-size: 16px; margin-top: 18px; }
+  .nav { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 18px 0; }
+  ul, ol { padding-left: 20px; margin: 8px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--card); border: 1px solid var(--border); padding: 2px 6px; border-radius: 6px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FAQ — GDC Storage Check</h1>
+  <p class="nav">
+    <a href="#en">English</a> &middot;
+    <a href="#vi">Tiếng Việt</a> &middot;
+    <a href="/">Home</a> &middot;
+    <a href="/privacy">Privacy Policy</a>
+  </p>
+
+  <section id="en" class="card">
+    <h2>English — Security &amp; Token FAQ</h2>
+    <h3>What happens if <code>~/.config/gdc/store.json</code> is leaked?</h3>
+    <p>The impact is much lower than leaking your Google password or browser cookies, but you should still revoke the exposed tokens immediately.</p>
+    <ul>
+      <li><strong>What an attacker CANNOT do (enforced by <code>drive.file</code> scope):</strong> Cannot sign in to your Google account, change your password or 2FA, read/list/download/modify/delete existing personal Drive files, or access Gmail, Google Photos, Calendar, Contacts, or billing.</li>
+      <li><strong>What an attacker CAN do:</strong> Read the <code>email</code>, <code>alias</code>, <code>purpose</code>, <code>manualPlan</code>, and <code>expiresAt</code> metadata in the file, view Drive storage quota, upload spam files consuming Drive space (via <code>drive.file</code>), or reuse your personal BYO <code>clientId</code>/<code>clientSecret</code> if configured.</li>
+    </ul>
+    <p><strong>Immediate recovery steps:</strong></p>
+    <ol>
+      <li>Run <code>gdc remove &lt;alias&gt;</code> for each affected account, or open <a href="https://myaccount.google.com/permissions">Google Account Permissions</a> and remove access for <strong>GDC Storage Check</strong>.</li>
+      <li>If using BYO mode, delete the exposed OAuth Client in Google Cloud Console and create a new one.</li>
+      <li>Run <code>gdc add &lt;alias&gt;</code> again to issue fresh, clean tokens.</li>
+    </ol>
+  </section>
+
+  <section id="vi" lang="vi" class="card">
+    <h2>Tiếng Việt — Câu hỏi thường gặp</h2>
+    <h3>Nếu bị lộ file <code>~/.config/gdc/store.json</code> thì sẽ bị sao?</h3>
+    <p>Mức độ ảnh hưởng nhẹ hơn nhiều so với lộ mật khẩu hay cookie đăng nhập, nhưng bạn vẫn cần thu hồi token ngay lập tức.</p>
+    <ul>
+      <li><strong>Kẻ xấu KHÔNG làm được gì (nhờ scope tối thiểu <code>drive.file</code>):</strong> Không đăng nhập hay đổi được mật khẩu/2FA; không đọc, liệt kê, tải về, sửa hay xóa file cá nhân có sẵn trên Google Drive; không truy cập được Gmail, Google Photos, Calendar, Contacts hay thanh toán.</li>
+      <li><strong>Kẻ xấu LÀM ĐƯỢC gì:</strong> Đọc danh sách <code>email</code>, <code>alias</code>, ghi chú <code>purpose</code>, <code>manualPlan</code>, <code>expiresAt</code> trong file; xem dung lượng Drive; upload file rác làm đầy bộ nhớ Drive (do scope <code>drive.file</code> cho phép tạo file mới); hoặc dùng ké quota API nếu bạn dùng chế độ BYO (<code>clientId</code>/<code>clientSecret</code>).</li>
+    </ul>
+    <p><strong>Cách xử lý ngay lập tức:</strong></p>
+    <ol>
+      <li>Chạy <code>gdc remove &lt;alias&gt;</code> cho từng tài khoản, hoặc vào <a href="https://myaccount.google.com/permissions">Google Account Permissions</a> và thu hồi quyền của <strong>GDC Storage Check</strong>.</li>
+      <li>Nếu dùng chế độ BYO, xóa OAuth Client cũ trong Google Cloud Console và tạo cặp mới.</li>
+      <li>Chạy lại <code>gdc add &lt;alias&gt;</code> để cấp bộ token mới hoàn toàn sạch.</li>
+    </ol>
+  </section>
 </main>
 </body>
 </html>`;
@@ -331,12 +401,15 @@ export async function handleBrokerRequest(
   const route = url.pathname;
   const method = request.method.toUpperCase();
 
-  if (route === "/" || route === "/privacy") {
+  if (route === "/" || route === "/privacy" || route === "/faq") {
     if (method !== "GET" && method !== "HEAD") {
       return jsonResponse({ error: "method_not_allowed" }, 405);
     }
-    logInfo(route === "/" ? "landing_page" : "privacy_page", route, 200);
-    const html = route === "/" ? LANDING_HTML : PRIVACY_HTML;
+    const event =
+      route === "/" ? "landing_page" : route === "/privacy" ? "privacy_page" : "faq_page";
+    logInfo(event, route, 200);
+    const html =
+      route === "/" ? LANDING_HTML : route === "/privacy" ? PRIVACY_HTML : FAQ_HTML;
     return method === "HEAD"
       ? new Response(null, {
           status: 200,
