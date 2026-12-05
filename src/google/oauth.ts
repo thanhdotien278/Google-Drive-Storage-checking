@@ -5,12 +5,18 @@ import type { AddressInfo } from "node:net";
 import type { OAuthConfig } from "../storage/store.js";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+// Set deployed Cloudflare Worker URL here when publishing a shared broker.
+export const DEFAULT_BROKER_URL = "https://gds.3tsmart.com";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 
 export type FetchLike = typeof fetch;
+
+export type AuthProvider =
+  | { type: "byo"; oauth: OAuthConfig }
+  | { type: "broker"; brokerUrl: string };
 
 export interface TokenResponse {
   accessToken: string;
@@ -134,7 +140,7 @@ export async function exchangeCodeForTokens(
 
   if (!data.refresh_token) {
     throw new AuthError(
-      "Google không trả về refresh_token. Hãy thu hồi quyền app cũ ở Google Account rồi chạy lại `gds add`.",
+      "Google không trả về refresh_token. Hãy thu hồi quyền app cũ ở Google Account rồi chạy lại `gdc add`.",
       "OAUTH_ERROR"
     );
   }
@@ -175,7 +181,7 @@ export async function refreshAccessToken(
     const isInvalidGrant = data.error === "invalid_grant";
     throw new AuthError(
       isInvalidGrant
-        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gds add`."
+        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gdc add`."
         : `Làm mới token thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
       isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
     );
@@ -184,6 +190,145 @@ export async function refreshAccessToken(
   return {
     accessToken: data.access_token,
     expiresIn: data.expires_in ?? 3600,
+  };
+}
+
+export function normalizeBrokerUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Broker URL không hợp lệ: ${rawUrl}`);
+  }
+
+  const isLocalHttp =
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+  if (parsed.protocol !== "https:" && !isLocalHttp) {
+    throw new Error(
+      "Broker URL phải dùng HTTPS (chỉ cho phép HTTP cho localhost/127.0.0.1 khi phát triển)."
+    );
+  }
+
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T | undefined> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function fetchBrokerConfig(
+  brokerUrl: string,
+  fetchFn: FetchLike = fetch
+): Promise<{ clientId: string; scope: string }> {
+  const baseUrl = normalizeBrokerUrl(brokerUrl);
+  const res = await fetchFn(`${baseUrl}/oauth/config`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = await parseJsonSafe<{
+    clientId?: string;
+    scope?: string;
+    error?: string;
+    error_description?: string;
+  }>(res);
+
+  if (!res.ok || !data?.clientId) {
+    throw new AuthError(
+      `Không lấy được cấu hình từ OAuth Broker: ${data?.error_description ?? data?.error ?? res.statusText}`,
+      "OAUTH_ERROR"
+    );
+  }
+
+  return {
+    clientId: data.clientId,
+    scope: data.scope ?? DRIVE_SCOPE,
+  };
+}
+
+export async function exchangeCodeViaBroker(
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    brokerUrl: string;
+  },
+  fetchFn: FetchLike = fetch
+): Promise<TokenResponse> {
+  const baseUrl = normalizeBrokerUrl(params.brokerUrl);
+  const res = await fetchFn(`${baseUrl}/oauth/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      code: params.code,
+      codeVerifier: params.codeVerifier,
+      redirectUri: params.redirectUri,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = await parseJsonSafe<{
+    accessToken?: string;
+    refreshToken?: string;
+    expiresIn?: number;
+    error?: string;
+    error_description?: string;
+  }>(res);
+
+  if (!res.ok || !data?.accessToken || !data?.refreshToken) {
+    const isInvalidGrant = data?.error === "invalid_grant";
+    throw new AuthError(
+      `Đổi authorization code qua Broker thất bại: ${data?.error_description ?? data?.error ?? res.statusText}`,
+      isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
+    );
+  }
+
+  return {
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    expiresIn: data.expiresIn ?? 3600,
+  };
+}
+
+export async function refreshAccessTokenViaBroker(
+  params: { refreshToken: string; brokerUrl: string },
+  fetchFn: FetchLike = fetch
+): Promise<{ accessToken: string; expiresIn: number }> {
+  const baseUrl = normalizeBrokerUrl(params.brokerUrl);
+  const res = await fetchFn(`${baseUrl}/oauth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken: params.refreshToken }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = await parseJsonSafe<{
+    accessToken?: string;
+    expiresIn?: number;
+    error?: string;
+    error_description?: string;
+  }>(res);
+
+  if (!res.ok || !data?.accessToken) {
+    const isInvalidGrant = data?.error === "invalid_grant";
+    throw new AuthError(
+      isInvalidGrant
+        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gdc add`."
+        : `Làm mới token qua Broker thất bại: ${data?.error_description ?? data?.error ?? res.statusText}`,
+      isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
+    );
+  }
+
+  return {
+    accessToken: data.accessToken,
+    expiresIn: data.expiresIn ?? 3600,
   };
 }
 
@@ -206,9 +351,16 @@ export async function revokeToken(
 }
 
 export async function authorizeInteractive(
-  oauth: OAuthConfig,
+  auth: OAuthConfig | AuthProvider,
   options?: { timeoutMs?: number; onAuthUrl?: (url: string) => void }
 ): Promise<TokenResponse> {
+  const provider: AuthProvider =
+    "type" in auth ? auth : { type: "byo", oauth: auth };
+  const clientId =
+    provider.type === "broker"
+      ? (await fetchBrokerConfig(provider.brokerUrl)).clientId
+      : provider.oauth.clientId;
+
   const timeoutMs = options?.timeoutMs ?? 180_000;
   const state = crypto.randomBytes(16).toString("hex");
   const { codeVerifier, codeChallenge } = createPkcePair();
@@ -300,7 +452,7 @@ export async function authorizeInteractive(
       const address = server.address() as AddressInfo;
       activeRedirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
       const authUrl = buildAuthUrl({
-        clientId: oauth.clientId,
+        clientId,
         redirectUri: activeRedirectUri,
         state,
         codeChallenge,
@@ -311,10 +463,19 @@ export async function authorizeInteractive(
     });
   });
 
+  if (provider.type === "broker") {
+    return exchangeCodeViaBroker({
+      code,
+      codeVerifier,
+      redirectUri,
+      brokerUrl: provider.brokerUrl,
+    });
+  }
+
   return exchangeCodeForTokens({
     code,
     codeVerifier,
     redirectUri,
-    oauth,
+    oauth: provider.oauth,
   });
 }

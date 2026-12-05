@@ -14,6 +14,10 @@ export interface OAuthConfig {
   clientSecret: string;
 }
 
+export type AccountAuthSource =
+  | { type: "byo" }
+  | { type: "broker"; brokerUrl: string };
+
 export interface AccountRecord {
   alias: string;
   email: string;
@@ -22,6 +26,7 @@ export interface AccountRecord {
   manualPlan?: string;
   expiresAt?: string;
   expectedLimitBytes?: number;
+  authSource?: AccountAuthSource;
   refreshToken: string;
   addedAt: string;
   updatedAt: string;
@@ -30,6 +35,7 @@ export interface AccountRecord {
 export interface StoreData {
   version: 1;
   oauth?: OAuthConfig;
+  brokerUrl?: string;
   accounts: AccountRecord[];
 }
 
@@ -74,6 +80,7 @@ export function loadStore(): StoreData {
   return {
     version: 1,
     oauth: data.oauth,
+    brokerUrl: data.brokerUrl,
     accounts: data.accounts,
   };
 }

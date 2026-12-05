@@ -1,6 +1,6 @@
-# Contributing to Google Drive Storage Checking (`gds`)
+# Contributing to Google Drive Storage Checking (`gdc`)
 
-Thank you for considering contributing to `gds`! All contributions are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md) and keep the tool strictly compliant with the Google API Services User Data Policy.
+Thank you for considering contributing to `gdc`! All contributions are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md) and keep the tool strictly compliant with the Google API Services User Data Policy.
 
 ## Prerequisites
 

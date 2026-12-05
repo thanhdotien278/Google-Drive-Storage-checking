@@ -5,8 +5,12 @@ import { resolveAccountPlan } from "./domain/plan-detector.js";
 import { computeQuota, formatBytes } from "./domain/quota.js";
 import { fetchDriveAbout } from "./google/drive.js";
 import {
+  type AuthProvider,
   authorizeInteractive,
+  DEFAULT_BROKER_URL,
+  normalizeBrokerUrl,
   refreshAccessToken,
+  refreshAccessTokenViaBroker,
   revokeToken,
 } from "./google/oauth.js";
 import {
@@ -18,6 +22,7 @@ import {
   parseGoogleClientSecretsFile,
   removeAccountFromStore,
   saveStore,
+  type StoreData,
   upsertAccount,
 } from "./storage/store.js";
 import {
@@ -74,11 +79,38 @@ async function promptText(question: string): Promise<string> {
   }
 }
 
+function resolveActiveAuthProvider(store: StoreData): AuthProvider | undefined {
+  const envBroker = process.env.GDS_BROKER_URL?.trim();
+  if (envBroker) {
+    return { type: "broker", brokerUrl: normalizeBrokerUrl(envBroker) };
+  }
+  if (store.oauth) {
+    return { type: "byo", oauth: store.oauth };
+  }
+  if (store.brokerUrl?.trim()) {
+    return { type: "broker", brokerUrl: normalizeBrokerUrl(store.brokerUrl) };
+  }
+  if (DEFAULT_BROKER_URL.trim()) {
+    return { type: "broker", brokerUrl: normalizeBrokerUrl(DEFAULT_BROKER_URL) };
+  }
+  return undefined;
+}
+
 async function handleInit(opts: {
+  broker?: string;
   file?: string;
   clientId?: string;
   clientSecret?: string;
 }): Promise<void> {
+  const store = loadStore();
+
+  if (opts.broker) {
+    const brokerUrl = normalizeBrokerUrl(opts.broker);
+    saveStore({ ...store, brokerUrl, oauth: undefined });
+    console.log(`Đã lưu cấu hình OAuth Broker (${brokerUrl}) tại ${getStorePath()}`);
+    return;
+  }
+
   let oauth: OAuthConfig;
 
   if (opts.file) {
@@ -104,8 +136,7 @@ async function handleInit(opts: {
     }
   }
 
-  const store = loadStore();
-  saveStore({ ...store, oauth });
+  saveStore({ ...store, oauth, brokerUrl: undefined });
   console.log(`Đã lưu OAuth credentials tại ${getStorePath()}`);
 }
 
@@ -114,14 +145,15 @@ async function handleAdd(
   opts: { purpose?: string; plan?: string; expires?: string }
 ): Promise<void> {
   const store = loadStore();
-  if (!store.oauth) {
+  const provider = resolveActiveAuthProvider(store);
+  if (!provider) {
     throw new Error(
-      "Chưa cấu hình OAuth credentials. Hãy chạy `gds init` trước."
+      "Chưa cấu hình OAuth. Hãy chạy `gdc init --broker <url>` (hoặc đặt GDS_BROKER_URL) hay `gdc init --file <client_secret.json>`."
     );
   }
 
   console.log("Đang mở trình duyệt để xác thực Google (scope: drive.file)...");
-  const tokens = await authorizeInteractive(store.oauth, {
+  const tokens = await authorizeInteractive(provider, {
     onAuthUrl: (url) => {
       console.log(`Nếu trình duyệt không tự mở, hãy truy cập:\n${url}\n`);
     },
@@ -144,6 +176,10 @@ async function handleAdd(
     manualPlan: opts.plan ?? existing?.manualPlan,
     expiresAt: opts.expires ?? existing?.expiresAt,
     expectedLimitBytes: quota.limitBytes ?? existing?.expectedLimitBytes,
+    authSource:
+      provider.type === "broker"
+        ? { type: "broker", brokerUrl: provider.brokerUrl }
+        : { type: "byo" },
     refreshToken: tokens.refreshToken,
     addedAt: existing?.addedAt ?? now,
     updatedAt: now,
@@ -185,13 +221,29 @@ function sortResults(results: AccountCheckResult[], sortBy?: SortKey): void {
 
 async function checkSingleAccount(
   account: AccountRecord,
-  oauth: OAuthConfig
+  store: StoreData
 ): Promise<AccountCheckResult> {
   try {
-    const { accessToken } = await refreshAccessToken({
-      refreshToken: account.refreshToken,
-      oauth,
-    });
+    const source = account.authSource ?? { type: "byo" as const };
+    let accessToken: string;
+
+    if (source.type === "broker") {
+      ({ accessToken } = await refreshAccessTokenViaBroker({
+        refreshToken: account.refreshToken,
+        brokerUrl: source.brokerUrl,
+      }));
+    } else {
+      if (!store.oauth) {
+        throw new Error(
+          `Thiếu OAuth credentials (BYO) cho tài khoản [${account.alias}]. Hãy chạy \`gdc init --file ...\` hoặc \`gdc add\` lại.`
+        );
+      }
+      ({ accessToken } = await refreshAccessToken({
+        refreshToken: account.refreshToken,
+        oauth: store.oauth,
+      }));
+    }
+
     const about = await fetchDriveAbout(accessToken);
     const quota = computeQuota(about.storageQuota);
     const plan = resolveAccountPlan(quota.limitBytes, {
@@ -237,18 +289,11 @@ async function handleCheck(opts: {
       console.log(renderCsv([]));
     } else {
       console.log(
-        "Chưa có tài khoản nào được lưu. Chạy `gds init` rồi `gds add` để thêm tài khoản."
+        "Chưa có tài khoản nào được lưu. Chạy `gdc add` để thêm tài khoản."
       );
     }
     return;
   }
-
-  if (!store.oauth) {
-    throw new Error(
-      "Thiếu OAuth credentials trong store. Hãy chạy `gds init` trước."
-    );
-  }
-  const oauth = store.oauth;
 
   let targets = store.accounts;
   if (opts.account) {
@@ -260,7 +305,7 @@ async function handleCheck(opts: {
   }
 
   const settled = await Promise.allSettled(
-    targets.map((acc) => checkSingleAccount(acc, oauth))
+    targets.map((acc) => checkSingleAccount(acc, store))
   );
 
   const results: AccountCheckResult[] = settled.map((item, idx) =>
@@ -361,7 +406,7 @@ async function handleRemove(
 const program = new Command();
 
 program
-  .name("gds")
+  .name("gdc")
   .description(
     "Kiểm tra nhanh dung lượng và trạng thái nhiều tài khoản Google Drive trên terminal."
   )
@@ -369,7 +414,8 @@ program
 
 program
   .command("init")
-  .description("Cấu hình Google OAuth Client ID & Secret cá nhân")
+  .description("Cấu hình OAuth Broker hoặc Google OAuth Client ID & Secret cá nhân")
+  .option("-b, --broker <url>", "Dùng OAuth Broker URL (Cloudflare Worker) thay cho BYO credentials")
   .option("-f, --file <path>", "Đường dẫn tới file client_secret_*.json")
   .option("--client-id <id>", "OAuth Client ID")
   .option("--client-secret <secret>", "OAuth Client Secret")

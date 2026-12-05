@@ -8,7 +8,8 @@
 
 ## Security Model
 
-- `gds` follows a **Bring Your Own (BYO) OAuth Credentials** design and does not bundle any shared OAuth `client_secret` in source control.
+- `gdc` supports both a **Stateless OAuth Broker (Option A2)** (`broker/`) and **Bring Your Own (BYO) OAuth Credentials** without bundling any `client_secret` in source control.
+- In Broker mode, `GOOGLE_CLIENT_SECRET` is stored only as an encrypted Cloudflare Wrangler secret (`npx wrangler secret put GOOGLE_CLIENT_SECRET`). The Worker holds zero user state, never persists or logs tokens/codes/verifiers, and restricts `redirectUri` strictly to `http://127.0.0.1:<port>/oauth2callback` with PKCE (`S256`).
 - Only the minimal non-sensitive `https://www.googleapis.com/auth/drive.file` scope is requested to query `drive.about.get`.
 - OAuth credentials and refresh tokens are stored locally in `~/.config/gds/store.json` (or `$GDS_CONFIG_DIR/store.json`) with owner-only permissions (`0700` directory, `0600` file).
 

@@ -139,7 +139,7 @@ export function renderCheckTable(
   const useColor = options?.useColor ?? defaultUseColor();
 
   if (results.length === 0) {
-    return "Chưa có tài khoản nào được cấu hình. Hãy chạy `gds add` để thêm tài khoản.";
+    return "Chưa có tài khoản nào được cấu hình. Hãy chạy `gdc add` để thêm tài khoản.";
   }
 
   const columns: ColumnDef[] = [
@@ -231,7 +231,7 @@ export function renderAccountsTable(
 ): string {
   const useColor = options?.useColor ?? defaultUseColor();
   if (accounts.length === 0) {
-    return "Chưa có tài khoản nào được lưu. Chạy `gds init` rồi `gds add` để bắt đầu.";
+    return "Chưa có tài khoản nào được lưu. Chạy `gdc add` để bắt đầu.";
   }
 
   const columns: ColumnDef[] = [
