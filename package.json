@@ -15,7 +15,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "commander": "^13.1.0"
+    "commander": "^15.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
