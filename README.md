@@ -9,19 +9,7 @@
 
 Check Google Drive storage usage, free space, and plan tier status (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) across all your Google accounts in parallel — right from your terminal, signing in once per account and without creating your own Google Cloud Project.
 
-```text
-~ % gdc
-Alias     Email                   Purpose   Plan / Status                  Used     Free      Total      Usage
-────────  ──────────────────────  ────────  ─────────────────────────────  ───────  ────────  ─────────  ────────────────────────
-personal  alex.dev@gmail.com      Personal  Google One / AI Pro (2 TB)     1.42 TB  594.8 GB   2.00 TB   [███████░░░] 71.0%
-work      team.ops@gmail.com      Work      Google AI Plus (200 GB)        168.6 GB  31.4 GB   200 GB   [████████░░] 84.3% ⚠
-archive   backup.vault@gmail.com  Backup    Free (15 GB) ⬇ was AI Pro      14.6 GB   410 MB    15 GB   [██████████] 97.3% ❗
-studio    media@studio.org        Studio    Unlimited / Workspace          4.81 TB        -  Unlimited   Unlimited
-
-Totals: 4/4 accounts | Used: 6.41 TB | Free: 626.6 GB+ | Capacity: 2.21 TB+Unlimited
-```
-
-*(The CLI command is named `gdc` to avoid colliding with the common zsh/Oh My Zsh alias `gds` = `git diff --staged`.)*
+![GDC Storage Check terminal overview](docs/images/terminal-overview.png)
 
 ---
 
@@ -42,90 +30,19 @@ Totals: 4/4 accounts | Used: 6.41 TB | Free: 626.6 GB+ | Capacity: 2.21 TB+Unlim
 
 ### 1. Per-service storage breakdown (`gdc check --details`)
 
-```text
-~ % gdc check --details
-Alias     Email             Plan / Status                Used      Free     Total   Usage                 Drive     Gmail+Photos  Trash
-────────  ────────────────  ───────────────────────────  ────────  ───────  ──────  ────────────────────  ────────  ────────────  ───────
-personal  alex@gmail.com    Google One / AI Pro (2 TB)   1.42 TB   594.8 GB 2.00 TB [███████░░░] 71.0%   1.18 TB   229.4 GB      16.2 GB
-work      ops@acme.io       Google AI Plus (200 GB)      168.6 GB  31.4 GB  200 GB  [████████░░] 84.3% ⚠ 94.2 GB   68.9 GB       5.5 GB
-archive   vault@gmail.com   Free (15 GB) ⬇ was AI Pro    14.6 GB   410 MB   15 GB   [██████████] 97.3% ❗11.9 GB   2.4 GB        310 MB
-
-Totals: 3/3 accounts | Used: 1.60 TB | Free: 626.6 GB | Capacity: 2.21 TB
-```
+![gdc check --details terminal output](docs/images/terminal-details.png)
 
 ### 2. Sort, filter, and SI units (`--sort`, `-a`, `--si`)
 
-```text
-~ % gdc check --sort free --si
-Alias     Email                   Purpose   Plan / Status                 Used      Free      Total    Usage
-────────  ──────────────────────  ────────  ────────────────────────────  ────────  ────────  ───────  ──────────────────────
-personal  alex.dev@gmail.com      Personal  Google One / AI Pro (2 TB)    1.56 TB   638.7 GB  2.20 TB  [███████░░░] 71.0%
-work      team.ops@gmail.com      Work      Google AI Plus (200 GB)       181.0 GB  33.7 GB   215 GB   [████████░░] 84.3% ⚠
-archive   backup.vault@gmail.com  Backup    Free (15 GB) ⬇ was AI Pro     15.7 GB   430 MB    16 GB    [██████████] 97.3% ❗
-
-~ % gdc check --account work -d
-Alias  Email               Purpose  Plan / Status            Used      Free     Total   Usage                 Drive    Gmail+Photos  Trash
-─────  ──────────────────  ───────  ───────────────────────  ────────  ───────  ──────  ────────────────────  ───────  ────────────  ──────
-work   team.ops@gmail.com  Work     Google AI Plus (200 GB)  168.6 GB  31.4 GB  200 GB  [████████░░] 84.3% ⚠  94.2 GB  68.9 GB       5.5 GB
-```
+![gdc check --sort free --si and --account terminal output](docs/images/terminal-sort.png)
 
 ### 3. Script-ready JSON & CSV export (`--json`, `--csv`)
 
-<details>
-<summary>View <code>gdc check --json</code> and <code>gdc check --csv</code> outputs</summary>
-
-```json
-{
-  "checkedAt": "2026-12-05T13:45:00.000Z",
-  "accounts": [
-    {
-      "ok": true,
-      "alias": "personal",
-      "email": "alex.dev@gmail.com",
-      "purpose": "Personal",
-      "quota": {
-        "limitBytes": 2199023255552,
-        "usageBytes": 1561306713292,
-        "freeBytes": 637716542260,
-        "usagePercent": 71.0,
-        "status": "ok"
-      },
-      "plan": {
-        "inferredPlan": "Google One / AI Pro (2 TB)",
-        "change": "unchanged"
-      }
-    }
-  ]
-}
-```
-
-```csv
-alias,email,purpose,plan,status,used_bytes,free_bytes,limit_bytes,usage_percent,used_human,free_human,limit_human,drive_bytes,other_bytes,trash_bytes,error
-personal,alex.dev@gmail.com,Personal,Google One / AI Pro (2 TB),ok,1561306713292,637716542260,2199023255552,71.00,1.42 TB,594.8 GB,2.00 TB,1297416683520,246316187648,17573842124,
-```
-
-</details>
+![gdc check --json and --csv terminal output](docs/images/terminal-export.png)
 
 ### 4. Account lifecycle (`add`, `tag`, `list`, `remove`)
 
-```text
-~ % gdc add personal --purpose "Personal" --plan "AI Pro" --expires 2027-01-15
-Đang mở trình duyệt để xác thực Google (scope: drive.file)...
-Đã thêm tài khoản [personal] (alex.dev@gmail.com) — AI Pro (2.00 TB), đã dùng 1.42 TB / 2.00 TB.
-
-~ % gdc tag work --plan "AI Pro" --purpose "Team Assets" --expires 2027-03-01
-Đã cập nhật thông tin cho [work] (team.ops@gmail.com).
-
-~ % gdc list
-Alias     Email                   Purpose      Plan Tag  Expires
-────────  ──────────────────────  ───────────  ────────  ──────────
-personal  alex.dev@gmail.com      Personal     AI Pro    2027-01-15
-work      team.ops@gmail.com      Team Assets  AI Pro    2027-03-01
-archive   backup.vault@gmail.com  Backup       (auto)    -
-
-~ % gdc remove archive
-Đã xóa tài khoản [archive] (backup.vault@gmail.com).
-```
+![gdc add, tag, list, and remove terminal output](docs/images/terminal-lifecycle.png)
 
 ---
 
