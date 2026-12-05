@@ -1,88 +1,179 @@
-# Google Drive Storage Checking CLI (`gdc`)
+# GDC Storage Check (`gdc`)
 
 [![CI](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml/badge.svg)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/thanhdotien278/Google-Drive-Storage-checking)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/releases)
+[![Website](https://img.shields.io/badge/Website-gdc.3tsmart.com-0071e3)](https://gdc.3tsmart.com)
 
-[English](README.md)
+[English](README.md) · [Trang chủ](https://gdc.3tsmart.com) · [FAQ (EN/VI)](https://gdc.3tsmart.com/faq#vi) · [Privacy Policy](https://gdc.3tsmart.com/privacy)
 
-Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng đã dùng, dung lượng còn trống và trạng thái gói tài khoản (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) cho nhiều tài khoản Google cùng lúc mà **không cần đăng nhập lại từng tài khoản** và **không cần tự tạo Google Cloud Project**.
+Công cụ CLI mã nguồn mở giúp kiểm tra song song dung lượng đã dùng, dung lượng còn trống và trạng thái gói tài khoản (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) trên nhiều tài khoản Google ngay từ terminal — chỉ đăng nhập 1 lần cho mỗi tài khoản và không cần tự tạo Google Cloud Project.
 
-*(Lệnh CLI được đặt là `gdc` để tránh trùng với alias `gds` = `git diff --staged` trong zsh/Oh My Zsh.)*
+```text
+~ % gdc
+Alias     Email                   Purpose   Plan / Status                  Used     Free      Total      Usage
+────────  ──────────────────────  ────────  ─────────────────────────────  ───────  ────────  ─────────  ────────────────────────
+personal  alex.dev@gmail.com      Personal  Google One / AI Pro (2 TB)     1.42 TB  594.8 GB   2.00 TB   [███████░░░] 71.0%
+work      team.ops@gmail.com      Work      Google AI Plus (200 GB)        168.6 GB  31.4 GB   200 GB   [████████░░] 84.3% ⚠
+archive   backup.vault@gmail.com  Backup    Free (15 GB) ⬇ was AI Pro      14.6 GB   410 MB    15 GB   [██████████] 97.3% ❗
+studio    media@studio.org        Studio    Unlimited / Workspace          4.81 TB        -  Unlimited   Unlimited
 
-## Tính năng chính
+Totals: 4/4 accounts | Used: 6.41 TB | Free: 626.6 GB+ | Capacity: 2.21 TB+Unlimited
+```
 
-- **Dùng ngay không cần cấu hình (`Zero-Config`):** Kết nối sẵn tới Shared OAuth Broker phi trạng thái tại `https://gdc.3tsmart.com` — chỉ cần chạy `gdc add` và đăng nhập Google 1 lần trên trình duyệt cho mỗi tài khoản.
-- **Kiểm tra đa tài khoản song song:** Chỉ mất ~1 giây để kiểm tra nhiều tài khoản bằng `Promise.allSettled`.
-- **Tuân thủ 100% chính sách Google:**
-  - Chỉ gọi Google Drive API v3 chính thức (`GET /drive/v3/about?fields=user,storageQuota`).
-  - Xác thực **OAuth 2.0 Desktop Loopback (`127.0.0.1`) + PKCE (S256)**.
-  - Chỉ xin đúng 1 quyền tối thiểu `https://www.googleapis.com/auth/drive.file` (**Non-sensitive scope**): ứng dụng **không thể đọc, liệt kê hay truy cập bất kỳ file cá nhân nào** trong Google Drive của bạn.
-  - Broker chỉ chuyển tiếp trao đổi/làm mới token, không lưu trữ hay ghi log token; không scrape web, không lưu mật khẩu.
-- **Nhận diện gói & cảnh báo tụt gói (`Downgrade Detection`):**
-  - Tự động suy luận gói từ `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
-  - Cho phép gắn nhãn thủ công (`--plan`, `--purpose`, `--expires`) và tự động phát hiện cảnh báo `⬇ was ...` nếu tài khoản bị tụt hạn mức (ví dụ hết hạn gói AI Pro rớt về 15 GB Free).
-- **Xuất dữ liệu linh hoạt:** Bảng terminal có progress bar + cảnh báo `80%`/`95%`, chi tiết `Drive / Gmail+Photos / Trash` (`--details`), `--json`, `--csv`.
-- **Bảo mật cục bộ:** Refresh token và cấu hình lưu cục bộ tại `~/.config/gdc/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
+*(Lệnh CLI được đặt là `gdc` để tránh trùng với alias `gds` = `git diff --staged` phổ biến trong zsh/Oh My Zsh.)*
 
 ---
 
-## Cài đặt
+## Tính năng chính
+
+- **Kiểm tra đa tài khoản song song:** Truy vấn đồng thời tất cả tài khoản Google đã lưu bằng `Promise.allSettled`. Một tài khoản bị thu hồi quyền hoặc lỗi mạng không làm gián đoạn các tài khoản còn lại.
+- **Zero-Config OAuth (Đăng nhập 1 lần):** Kết nối mặc định qua Shared OAuth Broker phi trạng thái tại [`https://gdc.3tsmart.com`](https://gdc.3tsmart.com) với chuẩn OAuth 2.0 Loopback (`127.0.0.1`) + PKCE (`S256`). Không cần tự tạo Google Cloud Project.
+- **Nhận diện gói & cảnh báo tụt gói (`Downgrade Alerts`):** Tự động suy luận các mốc gói từ `15 GB` đến `30 TB` và `Unlimited`, kết hợp nhãn tùy chỉnh `--plan`, đồng thời cảnh báo `⬇ was ...` hoặc `⬆ was ...` khi dung lượng thực tế thay đổi.
+- **Chi tiết theo dịch vụ & ngưỡng cảnh báo:** Thanh tiến trình phân màu tự động cảnh báo ở mức `80%` (⚠) và `95%` (❗). Thêm `--details` (`-d`) để tách riêng dung lượng **Drive**, **Gmail+Photos** và **Trash**.
+- **Sắp xếp, lọc & đơn vị SI:** Sắp xếp theo `free`, `used`, `percent` hoặc `alias`; kiểm tra riêng 1 tài khoản qua `-a/--account`; chuyển hệ thập phân `1000` với `--si`; hoặc tắt màu ANSI bằng `NO_COLOR`.
+- **Xuất JSON & CSV cho script:** Xuất payload `--json` có cấu trúc (đầy đủ bytes, phần trăm, cờ đổi gói) hoặc `--csv` chuẩn RFC để tích hợp cron job, shell script hay Google Sheets.
+- **Gắn nhãn & danh sách offline:** Ghi chú `--purpose`, `--plan`, ngày gia hạn `--expires`; xem danh sách ngoại tuyến bằng `gdc list`; xóa và thu hồi token gọn gàng qua `gdc remove`.
+- **Di chuyển máy dễ dàng, Self-Host & BYO:** Chỉ cần sao chép file `~/.config/gdc/store.json` (`0600`) khi đổi máy mà không cần đăng nhập lại, hoặc chuyển sang Cloudflare Worker tự host (`gdc init --broker`) hay OAuth Client cá nhân (`gdc init --file`).
+
+---
+
+## Minh họa các câu lệnh trên Terminal
+
+### 1. Xem chi tiết Drive / Gmail+Photos / Trash (`gdc check --details`)
+
+```text
+~ % gdc check --details
+Alias     Email             Plan / Status                Used      Free     Total   Usage                 Drive     Gmail+Photos  Trash
+────────  ────────────────  ───────────────────────────  ────────  ───────  ──────  ────────────────────  ────────  ────────────  ───────
+personal  alex@gmail.com    Google One / AI Pro (2 TB)   1.42 TB   594.8 GB 2.00 TB [███████░░░] 71.0%   1.18 TB   229.4 GB      16.2 GB
+work      ops@acme.io       Google AI Plus (200 GB)      168.6 GB  31.4 GB  200 GB  [████████░░] 84.3% ⚠ 94.2 GB   68.9 GB       5.5 GB
+archive   vault@gmail.com   Free (15 GB) ⬇ was AI Pro    14.6 GB   410 MB   15 GB   [██████████] 97.3% ❗11.9 GB   2.4 GB        310 MB
+
+Totals: 3/3 accounts | Used: 1.60 TB | Free: 626.6 GB | Capacity: 2.21 TB
+```
+
+### 2. Sắp xếp, lọc 1 tài khoản và hệ thập phân SI (`--sort`, `-a`, `--si`)
+
+```text
+~ % gdc check --sort free --si
+Alias     Email                   Purpose   Plan / Status                 Used      Free      Total    Usage
+────────  ──────────────────────  ────────  ────────────────────────────  ────────  ────────  ───────  ──────────────────────
+personal  alex.dev@gmail.com      Personal  Google One / AI Pro (2 TB)    1.56 TB   638.7 GB  2.20 TB  [███████░░░] 71.0%
+work      team.ops@gmail.com      Work      Google AI Plus (200 GB)       181.0 GB  33.7 GB   215 GB   [████████░░] 84.3% ⚠
+archive   backup.vault@gmail.com  Backup    Free (15 GB) ⬇ was AI Pro     15.7 GB   430 MB    16 GB    [██████████] 97.3% ❗
+
+~ % gdc check --account work -d
+Alias  Email               Purpose  Plan / Status            Used      Free     Total   Usage                 Drive    Gmail+Photos  Trash
+─────  ──────────────────  ───────  ───────────────────────  ────────  ───────  ──────  ────────────────────  ───────  ────────────  ──────
+work   team.ops@gmail.com  Work     Google AI Plus (200 GB)  168.6 GB  31.4 GB  200 GB  [████████░░] 84.3% ⚠  94.2 GB  68.9 GB       5.5 GB
+```
+
+### 3. Xuất dữ liệu JSON & CSV cho tự động hóa (`--json`, `--csv`)
+
+<details>
+<summary>Xem mẫu output của <code>gdc check --json</code> và <code>gdc check --csv</code></summary>
+
+```json
+{
+  "checkedAt": "2026-12-05T13:45:00.000Z",
+  "accounts": [
+    {
+      "ok": true,
+      "alias": "personal",
+      "email": "alex.dev@gmail.com",
+      "purpose": "Personal",
+      "quota": {
+        "limitBytes": 2199023255552,
+        "usageBytes": 1561306713292,
+        "freeBytes": 637716542260,
+        "usagePercent": 71.0,
+        "status": "ok"
+      },
+      "plan": {
+        "inferredPlan": "Google One / AI Pro (2 TB)",
+        "change": "unchanged"
+      }
+    }
+  ]
+}
+```
+
+```csv
+alias,email,purpose,plan,status,used_bytes,free_bytes,limit_bytes,usage_percent,used_human,free_human,limit_human,drive_bytes,other_bytes,trash_bytes,error
+personal,alex.dev@gmail.com,Personal,Google One / AI Pro (2 TB),ok,1561306713292,637716542260,2199023255552,71.00,1.42 TB,594.8 GB,2.00 TB,1297416683520,246316187648,17573842124,
+```
+
+</details>
+
+### 4. Vòng đời quản lý tài khoản (`add`, `tag`, `list`, `remove`)
+
+```text
+~ % gdc add personal --purpose "Personal" --plan "AI Pro" --expires 2027-01-15
+Đang mở trình duyệt để xác thực Google (scope: drive.file)...
+Đã thêm tài khoản [personal] (alex.dev@gmail.com) — AI Pro (2.00 TB), đã dùng 1.42 TB / 2.00 TB.
+
+~ % gdc tag work --plan "AI Pro" --purpose "Team Assets" --expires 2027-03-01
+Đã cập nhật thông tin cho [work] (team.ops@gmail.com).
+
+~ % gdc list
+Alias     Email                   Purpose      Plan Tag  Expires
+────────  ──────────────────────  ───────────  ────────  ──────────
+personal  alex.dev@gmail.com      Personal     AI Pro    2027-01-15
+work      team.ops@gmail.com      Team Assets  AI Pro    2027-03-01
+archive   backup.vault@gmail.com  Backup       (auto)    -
+
+~ % gdc remove archive
+Đã xóa tài khoản [archive] (backup.vault@gmail.com).
+```
+
+---
+
+## Bảng tham chiếu lệnh CLI
+
+| Lệnh | Cờ chính | Chức năng |
+| :--- | :--- | :--- |
+| `gdc` / `gdc check` | `-a` `-d` `--sort` `--si` `--json` `--csv` | Kiểm tra song song tất cả tài khoản đã lưu, hiển thị thanh phần trăm màu, cảnh báo và tổng dung lượng. |
+| `gdc add [alias]` | `--purpose` `--plan` `--expires` | Mở trình duyệt xác thực OAuth 1 lần (`127.0.0.1` + PKCE) và lưu refresh token tại máy. |
+| `gdc tag <alias>` | `--plan` `--purpose` `--expires` `--clear-plan` | Cập nhật nhãn gói, mục đích sử dụng, ngày gia hạn hoặc xóa nhãn để quay về tự động suy luận. |
+| `gdc list` | — | Liệt kê alias, email, mục đích, nhãn gói và ngày hết hạn hoàn toàn offline. |
+| `gdc remove <alias>` | `--no-revoke` | Xóa tài khoản khỏi máy và mặc định thu hồi refresh token phía Google. |
+| `gdc init` | `-b/--broker` `-f/--file` `--client-id` `--client-secret` | Tùy chọn: trỏ tới Cloudflare Worker broker tự host hoặc nạp OAuth Client cá nhân (BYO). |
+
+---
+
+## Kiến trúc quyền tối thiểu & Không lưu trữ dữ liệu
+
+Tuân thủ đầy đủ [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). Không scrape web, không trích xuất cookie trình duyệt, và không lưu trữ token trên server.
+
+1. **01 · CLI (`Loopback + PKCE`):** `gdc add` mở listener tạm trên `127.0.0.1` và sinh mã xác minh PKCE `S256`.
+2. **02 · Google (`Official Consent`):** Người dùng đăng nhập Google và chỉ cấp quyền `drive.file` (Non-sensitive scope).
+3. **03 · Broker (`Stateless Relay`):** `gdc.3tsmart.com` chuyển tiếp trao đổi/làm mới token trong bộ nhớ, không có database hay log chứa token.
+4. **04 · Local (`Quota Read-Only`):** Token lưu tại `~/.config/gdc/store.json` (`0600`) để CLI gọi trực tiếp `GET /drive/v3/about?fields=user,storageQuota`.
+
+- **Scope tối thiểu `drive.file`:** Chỉ yêu cầu `https://www.googleapis.com/auth/drive.file` để đọc `drive.about.get`. Ứng dụng **không thể liệt kê, đọc, tải về hay chỉnh sửa bất kỳ file cá nhân nào** trong Google Drive.
+- **Broker phi trạng thái:** Chạy trên Cloudflare Workers tại `gdc.3tsmart.com` ([health](https://gdc.3tsmart.com/health)), chỉ relay yêu cầu tới `oauth2.googleapis.com/token` mà không lưu code, token hay email.
+- **File cục bộ chỉ chủ sở hữu truy cập:** Thư mục `0700`, file `0600`. Chạy `gdc remove <alias>` bất kỳ lúc nào để thu hồi quyền ở Google.
+
+Xem thêm [Privacy Policy](https://gdc.3tsmart.com/privacy) và [FAQ bảo mật song ngữ (EN / VI)](https://gdc.3tsmart.com/faq#vi).
+
+---
+
+## Cài đặt nhanh
 
 Yêu cầu **Node.js >= 20**.
 
 ```bash
 git clone https://github.com/thanhdotien278/Google-Drive-Storage-checking.git
 cd Google-Drive-Storage-checking
-npm install
-npm run build
-npm link
+npm install && npm run build && npm link
 ```
 
-Sau khi `npm link`, bạn có thể gọi lệnh `gdc` ở bất kỳ thư mục nào trong terminal.
-
-*(Nếu nâng cấp từ phiên bản cũ từng dùng lệnh `gds`, chạy `npm unlink -g google-drive-storage-checking && npm link` để gỡ symlink `gds` cũ. Các tài khoản đã lưu tại `~/.config/gds/store.json` vẫn được `gdc` tự động đọc tương thích ngược; khi lưu mới sẽ ghi vào `~/.config/gdc/store.json`.)*
-
----
-
-## Cách sử dụng nhanh (Mặc định với Shared OAuth Broker)
-
-Mặc định `gdc` sử dụng Shared OAuth Broker tại `https://gdc.3tsmart.com`, nên bạn **không cần** tạo Google Cloud Project hay chạy `gdc init`.
-
-### 1. Thêm các tài khoản Google (chỉ đăng nhập 1 lần/tài khoản)
+Sau khi `npm link`, bạn có thể gọi `gdc` từ mọi thư mục. Mặc định `gdc` dùng sẵn Shared OAuth Broker tại `https://gdc.3tsmart.com`, nên **không cần** tạo Google Cloud Project hay chạy `gdc init`:
 
 ```bash
 gdc add personal --purpose "Cá nhân" --plan "AI Pro"
-gdc add work --purpose "Công việc" --plan "AI Plus"
-gdc add backup --purpose "Lưu trữ"
-```
-
-Trình duyệt sẽ mở trang đăng nhập Google chính thức để bạn cấp quyền cho từng tài khoản. Từ các lần sau, `gdc` tự làm mới token mà không hỏi đăng nhập lại.
-
-### 2. Kiểm tra nhanh toàn bộ tài khoản
-
-```bash
-gdc
-# hoặc
-gdc check
-```
-
-Các tùy chọn hữu ích:
-
-```bash
-gdc check --details            # Xem thêm Drive / Gmail+Photos / Trash
-gdc check --sort free          # Sắp xếp theo dung lượng trống giảm dần
-gdc check --account personal   # Chỉ kiểm tra 1 tài khoản
-gdc check --json               # Xuất JSON để tích hợp script khác
-gdc check --csv                # Xuất CSV
-```
-
-### 3. Quản lý & gắn nhãn tài khoản
-
-```bash
-gdc list
-gdc tag work --plan "AI Pro" --expires 2027-01-15
-gdc remove backup              # Thu hồi refresh token phía Google và xóa khỏi máy
+gdc check --details
 ```
 
 ---
@@ -110,40 +201,6 @@ Nếu chỉ có ít tài khoản hoặc muốn mỗi máy dùng một `refresh_t
 
 ---
 
-## Tùy chọn nâng cao: Custom Broker hoặc BYO OAuth Credentials
-
-Mặc định không cần làm bước này. Chỉ dùng khi bạn muốn tự deploy OAuth Broker riêng hoặc tự quản lý Google Cloud Project quota của chính mình.
-
-### Tùy chọn A: Tự host Cloudflare Worker OAuth Broker riêng
-
-Xem hướng dẫn deploy tại [broker/README.md](broker/README.md), sau đó trỏ CLI tới Worker của bạn:
-
-```bash
-gdc init --broker https://<your-worker>.workers.dev
-# hoặc đặt biến môi trường GDC_BROKER_URL
-```
-
-### Tùy chọn B: BYO OAuth Credentials (Google Cloud cá nhân)
-
-Tuyệt đối **không commit** file credentials lên Git:
-
-1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gdc-storage-check`).
-2. Vào **APIs & Services → Library**, tìm **Google Drive API** và nhấn **Enable**.
-3. Vào **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform**):
-   - Chọn User Type là **External**, điền tên app và email hỗ trợ.
-   - Ở mục **Scopes**, thêm `https://www.googleapis.com/auth/drive.file` (Non-sensitive scope).
-4. **Tránh hết hạn token sau 7 ngày:**
-   - Trong **Audience / OAuth consent screen**, nhấn **Publish App** để chuyển trạng thái từ `Testing` sang **`In Production`**.
-   - Vì chỉ dùng scope `drive.file` (non-sensitive), Google **không yêu cầu kiểm duyệt bảo mật CASA**.
-5. Vào **Clients → Create Client**, chọn Application type là **Desktop app**, tải về file JSON (`client_secret_*.json`) rồi nạp vào CLI:
-
-```bash
-gdc init --file ~/Downloads/client_secret_xxx.json
-# hoặc chạy `gdc init` để nhập tay Client ID / Client Secret
-```
-
----
-
 ## Biến môi trường
 
 | Biến | Mặc định | Mô tả |
@@ -160,28 +217,6 @@ Google không cung cấp Public API chính thức trả về tên thương mại
 
 1. **Tự động suy luận** từ `storageQuota.limit` do Drive API trả về.
 2. **Nhãn xác nhận thủ công** (`--plan`) kết hợp kiểm tra tụt/nâng gói tự động (`expectedLimitBytes`), giúp phân biệt chính xác các gói trùng mốc dung lượng (ví dụ Google One 2 TB vs AI Pro 2 TB) và báo ngay khi gói hết hạn rớt về 15 GB.
-
----
-
-## Câu hỏi thường gặp (FAQ)
-
-### Nếu bị lộ file `~/.config/gdc/store.json` thì sẽ bị sao?
-
-Mức độ ảnh hưởng nhẹ hơn nhiều so với lộ mật khẩu hay cookie phiên đăng nhập, nhưng vẫn cần thu hồi token ngay lập tức. Xem bản web song ngữ tại [gdc.3tsmart.com/faq#vi](https://gdc.3tsmart.com/faq#vi).
-
-1. **Kẻ xấu KHÔNG làm được gì (nhờ scope tối thiểu `drive.file`):**
-   - Không đăng nhập được vào tài khoản Google, không đổi được mật khẩu hay 2FA.
-   - Không đọc, liệt kê, tải về, sửa hay xóa bất kỳ file cá nhân nào đã có sẵn trên Google Drive.
-   - Không truy cập được Gmail, Google Photos, Calendar, Contacts hay thanh toán.
-2. **Kẻ xấu LÀM ĐƯỢC gì với `store.json`:**
-   - Đọc danh sách `email`, `alias`, ghi chú `purpose`, gói `manualPlan` và ngày hết hạn `expiresAt` lưu trong file.
-   - Xem dung lượng Drive của các tài khoản đó.
-   - Upload file rác làm đầy bộ nhớ Drive (vì scope `drive.file` cho phép tạo file mới và sửa/xóa các file do chính ứng dụng tạo).
-   - *(Nếu dùng chế độ BYO)* Lấy được `clientId` / `clientSecret` của Google Cloud Project cá nhân để dùng ké quota API.
-3. **Cách xử lý ngay lập tức:**
-   - Chạy `gdc remove <alias>` cho từng tài khoản (gọi API thu hồi token phía Google), **hoặc** vào [Google Account Permissions](https://myaccount.google.com/permissions) → chọn **GDC Storage Check** → thu hồi quyền truy cập.
-   - *(Nếu dùng BYO)* Xóa OAuth Client cũ trong Google Cloud Console và tạo cặp mới.
-   - Sau khi thu hồi xong, chạy lại `gdc add <alias>` để cấp bộ token mới hoàn toàn sạch.
 
 ---
 

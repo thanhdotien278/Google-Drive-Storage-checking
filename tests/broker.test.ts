@@ -60,6 +60,36 @@ describe("Cloudflare Worker OAuth Broker", () => {
     expect(headFaq.headers.get("Content-Type")).toContain("text/html");
   });
 
+  it("renders redesigned landing page with terminal screenshots, full CLI features, and copy controls", async () => {
+    const res = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/"),
+      ENV
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    for (const token of [
+      'role="tablist"',
+      "gdc check --details",
+      "gdc check --sort free --si",
+      "gdc check --account personal --json",
+      "gdc check --csv",
+      "gdc add",
+      "gdc tag",
+      "gdc list",
+      "gdc remove",
+      "gdc init",
+      "https://www.googleapis.com/auth/drive.file",
+      'data-copy="copy-install"',
+      "/privacy",
+      "/faq",
+      "/health",
+      "https://github.com/thanhdotien278/Google-Drive-Storage-checking",
+    ]) {
+      expect(html).toContain(token);
+    }
+  });
+
   it("responds to GET /health", async () => {
     const res = await handleBrokerRequest(
       new Request("https://broker.example.workers.dev/health"),
