@@ -77,12 +77,20 @@ gds check --sort free        # Sort by free | used | percent | alias
 gds check --account personal # Check a single account
 gds check --json             # JSON output
 gds check --csv              # CSV output
+gds check --warn-threshold 85 --fail-on-warning # Exit 1 at 85% usage or higher
+gds check --watch 30         # Clear and refresh every 30 seconds (default: 60)
 
 # 4. Manage saved accounts
 gds list
 gds tag work --plan "AI Pro" --expires 2027-01-15
 gds remove backup            # Revokes refresh token and removes local entry
 ```
+
+Without the new flags, `gds check` keeps its existing exit behavior: it exits
+with status 1 only when every account check fails. `--fail-on-warning` also
+returns 1 when any successfully checked account reaches `--warn-threshold`
+(default: 80%). `--watch` repeatedly clears and redraws the table and exits
+cleanly on `SIGINT` (Ctrl+C).
 
 ### Environment Variables
 

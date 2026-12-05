@@ -2,6 +2,12 @@
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { resolveAccountPlan } from "./domain/plan-detector.js";
+import {
+  DEFAULT_WATCH_SECONDS,
+  evaluateCheckExitCode,
+  parsePercent,
+  parseWatchSeconds,
+} from "./domain/check-policy.js";
 import { computeQuota, formatBytes } from "./domain/quota.js";
 import { fetchDriveAbout } from "./google/drive.js";
 import {
@@ -221,14 +227,19 @@ async function checkSingleAccount(
   }
 }
 
-async function handleCheck(opts: {
+interface CheckOptions {
   account?: string;
   details?: boolean;
   json?: boolean;
   csv?: boolean;
   sort?: SortKey;
   si?: boolean;
-}): Promise<void> {
+  warnThreshold?: number;
+  failOnWarning?: boolean;
+  watch?: number | true;
+}
+
+async function runCheck(opts: CheckOptions): Promise<number> {
   const store = loadStore();
   if (store.accounts.length === 0) {
     if (opts.json) {
@@ -240,7 +251,7 @@ async function handleCheck(opts: {
         "Chưa có tài khoản nào được lưu. Chạy `gds init` rồi `gds add` để thêm tài khoản."
       );
     }
-    return;
+    return 0;
   }
 
   if (!store.oauth) {
@@ -290,9 +301,49 @@ async function handleCheck(opts: {
     );
   }
 
-  if (results.length > 0 && results.every((r) => !r.ok)) {
-    process.exitCode = 1;
+  return evaluateCheckExitCode(results, {
+    failOnWarning: opts.failOnWarning,
+    warnThreshold: opts.warnThreshold,
+  });
+}
+
+async function handleCheck(opts: CheckOptions): Promise<void> {
+  if (opts.watch === undefined) {
+    process.exitCode = await runCheck(opts);
+    return;
   }
+
+  const seconds =
+    opts.watch === true ? DEFAULT_WATCH_SECONDS : opts.watch;
+  let interrupted = false;
+  let stopWaiting: () => void = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    stopWaiting = resolve;
+  });
+  const onSigint = (): void => {
+    interrupted = true;
+    stopWaiting();
+  };
+  process.on("SIGINT", onSigint);
+
+  try {
+    while (!interrupted) {
+      console.clear();
+      process.exitCode = await runCheck(opts);
+      if (interrupted) break;
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const nextRefresh = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, seconds * 1000);
+      });
+      await Promise.race([nextRefresh, stopped]);
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  } finally {
+    process.off("SIGINT", onSigint);
+  }
+
+  process.exitCode = 0;
 }
 
 function handleTag(
@@ -392,6 +443,20 @@ program
   .option("--csv", "Xuất kết quả dạng CSV")
   .option("--sort <key>", "Sắp xếp theo: free | used | percent | alias")
   .option("--si", "Hiển thị theo hệ thập phân SI (1000) thay vì 1024")
+  .option(
+    "--warn-threshold <percent>",
+    "Ngưỡng dung lượng cảnh báo (0-100, mặc định 80)",
+    parsePercent
+  )
+  .option(
+    "--fail-on-warning",
+    "Thoát với mã 1 khi có tài khoản đạt hoặc vượt ngưỡng cảnh báo"
+  )
+  .option(
+    "--watch [seconds]",
+    "Xóa và làm mới bảng định kỳ (mặc định 60 giây)",
+    parseWatchSeconds
+  )
   .action(handleCheck);
 
 program

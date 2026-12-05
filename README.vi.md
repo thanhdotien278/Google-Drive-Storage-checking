@@ -91,7 +91,15 @@ gds check --sort free          # Sắp xếp theo dung lượng trống giảm d
 gds check --account personal   # Chỉ kiểm tra 1 tài khoản
 gds check --json               # Xuất JSON để tích hợp script khác
 gds check --csv                # Xuất CSV
+gds check --warn-threshold 85 --fail-on-warning # Thoát mã 1 khi dùng từ 85% trở lên
+gds check --watch 30           # Xóa và làm mới mỗi 30 giây (mặc định: 60)
 ```
+
+Nếu không dùng các tùy chọn mới, `gds check` giữ nguyên hành vi thoát: chỉ trả
+về mã 1 khi tất cả tài khoản kiểm tra thất bại. `--fail-on-warning` sẽ trả về 1
+khi có tài khoản kiểm tra thành công đạt `--warn-threshold` (mặc định: 80%).
+`--watch` liên tục xóa và vẽ lại bảng, đồng thời thoát sạch khi nhận `SIGINT`
+(Ctrl+C).
 
 ### 4. Quản lý & gắn nhãn tài khoản
 
