@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+### Added
+- Stateless Cloudflare Worker OAuth Broker (`broker/`) hosted at `https://gdc.3tsmart.com` for zero-config sign-in (`gdc init --broker <url>` / `GDC_BROKER_URL`) alongside BYO mode with per-account `authSource`.
+- Public landing page, Privacy Policy (`/privacy`), and bilingual Security FAQ (`/faq`) hosted on `https://gdc.3tsmart.com`.
+- Multi-machine migration guide (`~/.config/gdc/store.json`) and bilingual `store.json` security FAQ in `README.md` and `README.vi.md`.
+
+### Changed
+- Renamed CLI command from `gds` to `gdc` to avoid colliding with the common zsh/Oh My Zsh `gds` (`git diff --staged`) alias.
+- Migrated default local storage and environment variables to `~/.config/gdc/store.json`, `GDC_CONFIG_DIR`, and `GDC_BROKER_URL` with automatic backward-compatible fallback for legacy `~/.config/gds/store.json`, `GDS_*`, and `https://gds.3tsmart.com`.
+- Updated dependencies and CI workflows (`commander` 15.1.0, `vitest` 5.1.2, `@types/node` 26.6.11, `actions/checkout@v7`, `actions/setup-node@v6`).
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
