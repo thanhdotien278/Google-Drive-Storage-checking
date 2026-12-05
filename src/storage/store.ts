@@ -1,0 +1,177 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export interface OAuthConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface AccountRecord {
+  alias: string;
+  email: string;
+  displayName?: string;
+  purpose?: string;
+  manualPlan?: string;
+  expiresAt?: string;
+  expectedLimitBytes?: number;
+  refreshToken: string;
+  addedAt: string;
+  updatedAt: string;
+}
+
+export interface StoreData {
+  version: 1;
+  oauth?: OAuthConfig;
+  accounts: AccountRecord[];
+}
+
+export function getConfigDir(): string {
+  return (
+    process.env.GDS_CONFIG_DIR?.trim() ||
+    path.join(os.homedir(), ".config", "gds")
+  );
+}
+
+export function getStorePath(): string {
+  return path.join(getConfigDir(), "store.json");
+}
+
+function emptyStore(): StoreData {
+  return { version: 1, accounts: [] };
+}
+
+export function loadStore(): StoreData {
+  const storePath = getStorePath();
+  if (!existsSync(storePath)) {
+    return emptyStore();
+  }
+
+  const raw = readFileSync(storePath, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`File cấu hình bị lỗi JSON tại ${storePath}`);
+  }
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !Array.isArray((parsed as StoreData).accounts)
+  ) {
+    throw new Error(`Cấu trúc store không hợp lệ tại ${storePath}`);
+  }
+
+  const data = parsed as StoreData;
+  return {
+    version: 1,
+    oauth: data.oauth,
+    accounts: data.accounts,
+  };
+}
+
+/**
+ * Persist store atomically with strict owner-only directory (0700) and file (0600) permissions.
+ */
+export function saveStore(data: StoreData): void {
+  const configDir = getConfigDir();
+  const storePath = getStorePath();
+
+  mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  chmodSync(configDir, 0o700);
+
+  const tmpPath = path.join(
+    configDir,
+    `.store.${process.pid}.${Date.now()}.tmp`
+  );
+  const payload = JSON.stringify(data, null, 2) + "\n";
+
+  writeFileSync(tmpPath, payload, { encoding: "utf8", mode: 0o600 });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, storePath);
+  chmodSync(storePath, 0o600);
+}
+
+export function findAccount(
+  accounts: AccountRecord[],
+  aliasOrEmail: string
+): AccountRecord | undefined {
+  const needle = aliasOrEmail.trim().toLowerCase();
+  return accounts.find(
+    (acc) =>
+      acc.alias.toLowerCase() === needle || acc.email.toLowerCase() === needle
+  );
+}
+
+export function upsertAccount(
+  store: StoreData,
+  account: AccountRecord
+): StoreData {
+  const idx = store.accounts.findIndex(
+    (acc) =>
+      acc.email.toLowerCase() === account.email.toLowerCase() ||
+      acc.alias.toLowerCase() === account.alias.toLowerCase()
+  );
+
+  const accounts = [...store.accounts];
+  if (idx >= 0) {
+    accounts[idx] = account;
+  } else {
+    accounts.push(account);
+  }
+
+  return { ...store, accounts };
+}
+
+export function removeAccountFromStore(
+  store: StoreData,
+  aliasOrEmail: string
+): { store: StoreData; removed?: AccountRecord } {
+  const target = findAccount(store.accounts, aliasOrEmail);
+  if (!target) {
+    return { store };
+  }
+
+  return {
+    store: {
+      ...store,
+      accounts: store.accounts.filter((acc) => acc !== target),
+    },
+    removed: target,
+  };
+}
+
+/**
+ * Parse downloaded Google Cloud OAuth client secrets JSON (supports `installed` or `web` format).
+ */
+export function parseGoogleClientSecretsFile(filePath: string): OAuthConfig {
+  const resolved = path.resolve(filePath);
+  if (!existsSync(resolved)) {
+    throw new Error(`Không tìm thấy file credentials: ${resolved}`);
+  }
+
+  const parsed = JSON.parse(readFileSync(resolved, "utf8")) as Record<
+    string,
+    { client_id?: string; client_secret?: string } | undefined
+  >;
+  const root = parsed.installed ?? parsed.web;
+
+  if (!root?.client_id || !root?.client_secret) {
+    throw new Error(
+      "File JSON không hợp lệ: thiếu trường installed.client_id / client_secret (hoặc web.*)."
+    );
+  }
+
+  return {
+    clientId: root.client_id.trim(),
+    clientSecret: root.client_secret.trim(),
+  };
+}

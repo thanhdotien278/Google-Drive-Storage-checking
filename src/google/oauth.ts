@@ -1,0 +1,320 @@
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import type { OAuthConfig } from "../storage/store.js";
+
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
+
+export type FetchLike = typeof fetch;
+
+export interface TokenResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}
+
+export class AuthError extends Error {
+  constructor(
+    message: string,
+    public readonly code: "INVALID_GRANT" | "OAUTH_ERROR" | "TIMEOUT"
+  ) {
+    super(message);
+    this.name = "AuthError";
+  }
+}
+
+export function createPkcePair(): {
+  codeVerifier: string;
+  codeChallenge: string;
+} {
+  const codeVerifier = crypto.randomBytes(32).toString("base64url");
+  const codeChallenge = crypto
+    .createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+  return { codeVerifier, codeChallenge };
+}
+
+export function buildAuthUrl(params: {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+}): string {
+  const url = new URL(GOOGLE_AUTH_ENDPOINT);
+  url.searchParams.set("client_id", params.clientId);
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("scope", DRIVE_SCOPE);
+  url.searchParams.set("access_type", "offline");
+  url.searchParams.set("prompt", "select_account consent");
+  url.searchParams.set("state", params.state);
+  url.searchParams.set("code_challenge", params.codeChallenge);
+  url.searchParams.set("code_challenge_method", "S256");
+  return url.toString();
+}
+
+export function openBrowser(url: string): void {
+  const platform = process.platform;
+  const cmd =
+    platform === "darwin"
+      ? { bin: "open", args: [url] }
+      : platform === "win32"
+        ? { bin: "cmd", args: ["/c", "start", "", url] }
+        : { bin: "xdg-open", args: [url] };
+
+  try {
+    const child = spawn(cmd.bin, cmd.args, {
+      detached: true,
+      stdio: "ignore",
+    });
+    child.on("error", () => {
+      // Ignore launch errors; caller prints the URL as fallback
+    });
+    child.unref();
+  } catch {
+    // Caller prints the URL so user can open manually
+  }
+}
+
+function renderHtml(title: string, message: string): string {
+  return `<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>${title}</title>
+<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:520px;margin:64px auto;padding:24px;line-height:1.5;color:#1f2937}h1{font-size:20px;margin-bottom:8px}</style>
+</head>
+<body><h1>${title}</h1><p>${message}</p></body>
+</html>`;
+}
+
+export async function exchangeCodeForTokens(
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    oauth: OAuthConfig;
+  },
+  fetchFn: FetchLike = fetch
+): Promise<TokenResponse> {
+  const body = new URLSearchParams({
+    code: params.code,
+    client_id: params.oauth.clientId,
+    client_secret: params.oauth.clientSecret,
+    redirect_uri: params.redirectUri,
+    code_verifier: params.codeVerifier,
+    grant_type: "authorization_code",
+  });
+
+  const res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = (await res.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok || !data.access_token) {
+    throw new AuthError(
+      `Đổi authorization code thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
+      data.error === "invalid_grant" ? "INVALID_GRANT" : "OAUTH_ERROR"
+    );
+  }
+
+  if (!data.refresh_token) {
+    throw new AuthError(
+      "Google không trả về refresh_token. Hãy thu hồi quyền app cũ ở Google Account rồi chạy lại `gds add`.",
+      "OAUTH_ERROR"
+    );
+  }
+
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: data.expires_in ?? 3600,
+  };
+}
+
+export async function refreshAccessToken(
+  params: { refreshToken: string; oauth: OAuthConfig },
+  fetchFn: FetchLike = fetch
+): Promise<{ accessToken: string; expiresIn: number }> {
+  const body = new URLSearchParams({
+    client_id: params.oauth.clientId,
+    client_secret: params.oauth.clientSecret,
+    refresh_token: params.refreshToken,
+    grant_type: "refresh_token",
+  });
+
+  const res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = (await res.json()) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok || !data.access_token) {
+    const isInvalidGrant = data.error === "invalid_grant";
+    throw new AuthError(
+      isInvalidGrant
+        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gds add`."
+        : `Làm mới token thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
+      isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
+    );
+  }
+
+  return {
+    accessToken: data.access_token,
+    expiresIn: data.expires_in ?? 3600,
+  };
+}
+
+export async function revokeToken(
+  token: string,
+  fetchFn: FetchLike = fetch
+): Promise<boolean> {
+  try {
+    const body = new URLSearchParams({ token });
+    const res = await fetchFn(GOOGLE_REVOKE_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function authorizeInteractive(
+  oauth: OAuthConfig,
+  options?: { timeoutMs?: number; onAuthUrl?: (url: string) => void }
+): Promise<TokenResponse> {
+  const timeoutMs = options?.timeoutMs ?? 180_000;
+  const state = crypto.randomBytes(16).toString("hex");
+  const { codeVerifier, codeChallenge } = createPkcePair();
+
+  const { code, redirectUri } = await new Promise<{
+    code: string;
+    redirectUri: string;
+  }>((resolve, reject) => {
+    let settled = false;
+    let activeRedirectUri = "";
+
+    const server = http.createServer((req, res) => {
+      if (!req.url) {
+        res.writeHead(400);
+        res.end("Bad request");
+        return;
+      }
+
+      const reqUrl = new URL(req.url, "http://127.0.0.1");
+      if (reqUrl.pathname !== "/oauth2callback") {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+
+      const error = reqUrl.searchParams.get("error");
+      const returnedState = reqUrl.searchParams.get("state");
+      const returnedCode = reqUrl.searchParams.get("code");
+
+      if (error) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(
+          renderHtml(
+            "Xác thực bị hủy",
+            `Google trả về lỗi: ${error}. Bạn có thể đóng tab này.`
+          )
+        );
+        cleanup();
+        reject(new AuthError(`Google OAuth bị từ chối: ${error}`, "OAUTH_ERROR"));
+        return;
+      }
+
+      if (returnedState !== state || !returnedCode) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(
+          renderHtml(
+            "Xác thực không hợp lệ",
+            "Tham số state hoặc code không khớp. Vui lòng thử lại."
+          )
+        );
+        cleanup();
+        reject(
+          new AuthError("Callback OAuth không hợp lệ (state mismatch).", "OAUTH_ERROR")
+        );
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        renderHtml(
+          "Đăng nhập thành công!",
+          "Bạn có thể đóng tab trình duyệt này và quay lại terminal."
+        )
+      );
+      cleanup();
+      resolve({ code: returnedCode, redirectUri: activeRedirectUri });
+    });
+
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(
+        new AuthError("Quá thời gian chờ đăng nhập OAuth (timeout).", "TIMEOUT")
+      );
+    }, timeoutMs);
+
+    function cleanup(): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      server.close();
+    }
+
+    server.on("error", (err) => {
+      cleanup();
+      reject(err);
+    });
+
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address() as AddressInfo;
+      activeRedirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
+      const authUrl = buildAuthUrl({
+        clientId: oauth.clientId,
+        redirectUri: activeRedirectUri,
+        state,
+        codeChallenge,
+      });
+
+      options?.onAuthUrl?.(authUrl);
+      openBrowser(authUrl);
+    });
+  });
+
+  return exchangeCodeForTokens({
+    code,
+    codeVerifier,
+    redirectUri,
+    oauth,
+  });
+}

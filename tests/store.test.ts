@@ -1,0 +1,94 @@
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type AccountRecord,
+  findAccount,
+  getStorePath,
+  loadStore,
+  parseGoogleClientSecretsFile,
+  removeAccountFromStore,
+  saveStore,
+  upsertAccount,
+} from "../src/storage/store.js";
+
+describe("local store", () => {
+  let tmpDir: string;
+  const originalEnv = process.env.GDS_CONFIG_DIR;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), "gds-store-test-"));
+    process.env.GDS_CONFIG_DIR = tmpDir;
+  });
+
+  afterEach(() => {
+    if (originalEnv === undefined) {
+      delete process.env.GDS_CONFIG_DIR;
+    } else {
+      process.env.GDS_CONFIG_DIR = originalEnv;
+    }
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("returns empty store when file does not exist", () => {
+    expect(loadStore()).toEqual({ version: 1, accounts: [] });
+  });
+
+  it("saves and reloads store with 0600 file permissions", () => {
+    const account: AccountRecord = {
+      alias: "personal",
+      email: "me@gmail.com",
+      purpose: "Cá nhân",
+      manualPlan: "AI Pro",
+      expectedLimitBytes: 2 * 1024 ** 4,
+      refreshToken: "1//secret-refresh-token",
+      addedAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    const next = upsertAccount(
+      { version: 1, oauth: { clientId: "cid", clientSecret: "csec" }, accounts: [] },
+      account
+    );
+    saveStore(next);
+
+    const loaded = loadStore();
+    expect(loaded.oauth).toEqual({ clientId: "cid", clientSecret: "csec" });
+    expect(loaded.accounts).toHaveLength(1);
+    expect(findAccount(loaded.accounts, "personal")?.email).toBe("me@gmail.com");
+
+    const mode = statSync(getStorePath()).mode & 0o777;
+    expect(mode).toBe(0o600);
+
+    const removed = removeAccountFromStore(loaded, "me@gmail.com");
+    expect(removed.removed?.alias).toBe("personal");
+    expect(removed.store.accounts).toHaveLength(0);
+  });
+
+  it("parses installed and web Google client_secret JSON formats", () => {
+    const installedPath = path.join(tmpDir, "client_secret_installed.json");
+    writeFileSync(
+      installedPath,
+      JSON.stringify({
+        installed: { client_id: "id-1", client_secret: "sec-1" },
+      })
+    );
+    expect(parseGoogleClientSecretsFile(installedPath)).toEqual({
+      clientId: "id-1",
+      clientSecret: "sec-1",
+    });
+
+    const webPath = path.join(tmpDir, "client_secret_web.json");
+    writeFileSync(
+      webPath,
+      JSON.stringify({
+        web: { client_id: "id-2", client_secret: "sec-2" },
+      })
+    );
+    expect(parseGoogleClientSecretsFile(webPath)).toEqual({
+      clientId: "id-2",
+      clientSecret: "sec-2",
+    });
+  });
+});

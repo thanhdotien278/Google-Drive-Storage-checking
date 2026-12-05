@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+client_secret*.json
+tokens.json
+store.json
+*.key
+.DS_Store
