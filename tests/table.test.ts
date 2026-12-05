@@ -3,6 +3,7 @@ import { resolveAccountPlan } from "../src/domain/plan-detector.js";
 import { computeQuota } from "../src/domain/quota.js";
 import {
   type AccountCheckResult,
+  renderAccountsTable,
   renderCheckTable,
   renderCsv,
   renderJson,
@@ -86,5 +87,10 @@ describe("UI renderers", () => {
     };
     expect(parsed.accounts).toHaveLength(3);
     expect(parsed.checkedAt).toBeTruthy();
+  });
+
+  it("guides users to run gdc add when no accounts are configured", () => {
+    expect(renderCheckTable([])).toContain("gdc add");
+    expect(renderAccountsTable([])).toContain("gdc add");
   });
 });

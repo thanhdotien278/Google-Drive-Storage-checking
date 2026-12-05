@@ -1,4 +1,4 @@
-# Google Drive Storage Checking CLI (`gds`)
+# Google Drive Storage Checking CLI (`gdc`)
 
 [![CI](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml/badge.svg)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -6,21 +6,24 @@
 
 [English](README.md)
 
-Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng đã dùng, dung lượng còn trống và trạng thái gói tài khoản (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) cho nhiều tài khoản Google cùng lúc mà **không cần đăng nhập lại từng tài khoản**.
+Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng đã dùng, dung lượng còn trống và trạng thái gói tài khoản (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) cho nhiều tài khoản Google cùng lúc mà **không cần đăng nhập lại từng tài khoản** và **không cần tự tạo Google Cloud Project**.
+
+*(Lệnh CLI được đặt là `gdc` để tránh trùng với alias `gds` = `git diff --staged` trong zsh/Oh My Zsh.)*
 
 ## Tính năng chính
 
+- **Dùng ngay không cần cấu hình (`Zero-Config`):** Kết nối sẵn tới Shared OAuth Broker phi trạng thái tại `https://gds.3tsmart.com` — chỉ cần chạy `gdc add` và đăng nhập Google 1 lần trên trình duyệt cho mỗi tài khoản.
 - **Kiểm tra đa tài khoản song song:** Chỉ mất ~1 giây để kiểm tra nhiều tài khoản bằng `Promise.allSettled`.
 - **Tuân thủ 100% chính sách Google:**
   - Chỉ gọi Google Drive API v3 chính thức (`GET /drive/v3/about?fields=user,storageQuota`).
   - Xác thực **OAuth 2.0 Desktop Loopback (`127.0.0.1`) + PKCE (S256)**.
   - Chỉ xin đúng 1 quyền tối thiểu `https://www.googleapis.com/auth/drive.file` (**Non-sensitive scope**): ứng dụng **không thể đọc, liệt kê hay truy cập bất kỳ file cá nhân nào** trong Google Drive của bạn.
-  - Không scrape web, không trích xuất cookie trình duyệt, không lưu mật khẩu.
+  - Broker chỉ chuyển tiếp trao đổi/làm mới token, không lưu trữ hay ghi log token; không scrape web, không lưu mật khẩu.
 - **Nhận diện gói & cảnh báo tụt gói (`Downgrade Detection`):**
   - Tự động suy luận gói từ `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
   - Cho phép gắn nhãn thủ công (`--plan`, `--purpose`, `--expires`) và tự động phát hiện cảnh báo `⬇ was ...` nếu tài khoản bị tụt hạn mức (ví dụ hết hạn gói AI Pro rớt về 15 GB Free).
 - **Xuất dữ liệu linh hoạt:** Bảng terminal có progress bar + cảnh báo `80%`/`95%`, chi tiết `Drive / Gmail+Photos / Trash` (`--details`), `--json`, `--csv`.
-- **Bảo mật cục bộ:** Credentials và refresh token lưu tại `~/.config/gds/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
+- **Bảo mật cục bộ:** Refresh token và cấu hình lưu cục bộ tại `~/.config/gds/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
 
 ---
 
@@ -36,101 +39,101 @@ npm run build
 npm link
 ```
 
-Sau khi `npm link`, bạn có thể gọi lệnh `gds` ở bất kỳ thư mục nào trong terminal.
+Sau khi `npm link`, bạn có thể gọi lệnh `gdc` ở bất kỳ thư mục nào trong terminal.
+
+*(Nếu nâng cấp từ phiên bản cũ từng dùng lệnh `gds`, chạy `npm unlink -g google-drive-storage-checking && npm link` để gỡ symlink `gds` cũ. Các tài khoản đã lưu trong `~/.config/gds/store.json` vẫn giữ nguyên và dùng tiếp bình thường.)*
 
 ---
 
-## Hướng dẫn thiết lập OAuth (chọn 1 trong 2 chế độ)
+## Cách sử dụng nhanh (Mặc định với Shared OAuth Broker)
 
-### Chế độ 1: Shared OAuth Broker — Khuyên dùng cho người dùng phổ thông
+Mặc định `gdc` sử dụng Shared OAuth Broker tại `https://gds.3tsmart.com`, nên bạn **không cần** tạo Google Cloud Project hay chạy `gdc init`.
 
-Người dùng **không cần tự tạo Google Cloud Project**; chỉ cần trỏ CLI tới một Cloudflare Worker OAuth Broker (xem hướng dẫn deploy cho maintainer tại [broker/README.md](broker/README.md)):
+### 1. Thêm các tài khoản Google (chỉ đăng nhập 1 lần/tài khoản)
 
 ```bash
-gds init --broker https://<your-worker>.workers.dev
+gdc add personal --purpose "Cá nhân" --plan "AI Pro"
+gdc add work --purpose "Công việc" --plan "AI Plus"
+gdc add backup --purpose "Lưu trữ"
+```
+
+Trình duyệt sẽ mở trang đăng nhập Google chính thức để bạn cấp quyền cho từng tài khoản. Từ các lần sau, `gdc` tự làm mới token mà không hỏi đăng nhập lại.
+
+### 2. Kiểm tra nhanh toàn bộ tài khoản
+
+```bash
+gdc
+# hoặc
+gdc check
+```
+
+Các tùy chọn hữu ích:
+
+```bash
+gdc check --details            # Xem thêm Drive / Gmail+Photos / Trash
+gdc check --sort free          # Sắp xếp theo dung lượng trống giảm dần
+gdc check --account personal   # Chỉ kiểm tra 1 tài khoản
+gdc check --json               # Xuất JSON để tích hợp script khác
+gdc check --csv                # Xuất CSV
+```
+
+### 3. Quản lý & gắn nhãn tài khoản
+
+```bash
+gdc list
+gdc tag work --plan "AI Pro" --expires 2027-01-15
+gdc remove backup              # Thu hồi refresh token phía Google và xóa khỏi máy
+```
+
+---
+
+## Tùy chọn nâng cao: Custom Broker hoặc BYO OAuth Credentials
+
+Mặc định không cần làm bước này. Chỉ dùng khi bạn muốn tự deploy OAuth Broker riêng hoặc tự quản lý Google Cloud Project quota của chính mình.
+
+### Tùy chọn A: Tự host Cloudflare Worker OAuth Broker riêng
+
+Xem hướng dẫn deploy tại [broker/README.md](broker/README.md), sau đó trỏ CLI tới Worker của bạn:
+
+```bash
+gdc init --broker https://<your-worker>.workers.dev
 # hoặc đặt biến môi trường GDS_BROKER_URL
 ```
 
-Sau khi cấu hình `DEFAULT_BROKER_URL` trong bản phát hành hoặc chạy `gds init --broker`, người dùng chỉ cần `gds add` và bấm cho phép trên trình duyệt 1 lần duy nhất cho mỗi tài khoản.
+### Tùy chọn B: BYO OAuth Credentials (Google Cloud cá nhân)
 
-### Chế độ 2: BYO OAuth Credentials (Tùy chọn cho người dùng nâng cao)
-
-Nếu muốn tự quản lý quota Google Cloud Project của riêng mình (tuyệt đối không commit file credentials lên Git):
+Tuyệt đối **không commit** file credentials lên Git:
 
 1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gds-storage-check`).
 2. Vào **APIs & Services → Library**, tìm **Google Drive API** và nhấn **Enable**.
 3. Vào **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform**):
    - Chọn User Type là **External**, điền tên app và email hỗ trợ.
    - Ở mục **Scopes**, thêm `https://www.googleapis.com/auth/drive.file` (Non-sensitive scope).
-4. **Rất quan trọng — tránh hết hạn token sau 7 ngày:**
+4. **Tránh hết hạn token sau 7 ngày:**
    - Trong **Audience / OAuth consent screen**, nhấn **Publish App** để chuyển trạng thái từ `Testing` sang **`In Production`**.
-   - Vì chỉ dùng scope `drive.file` (non-sensitive), Google **không yêu cầu kiểm duyệt bảo mật CASA**. Khi ở trạng thái `In Production`, `refresh_token` dùng lâu dài và bạn chỉ phải đăng nhập OAuth 1 lần cho mỗi tài khoản.
-   - *(Khi đăng nhập lần đầu, Google có thể hiện cảnh báo "Google hasn't verified this app"; bạn chọn **Advanced → Go to ... (unsafe)** vì đây là app do chính bạn tạo).*
-5. Vào **Clients → Create Client**, chọn Application type là **Desktop app**, sau đó tải về file JSON (`client_secret_*.json`).
+   - Vì chỉ dùng scope `drive.file` (non-sensitive), Google **không yêu cầu kiểm duyệt bảo mật CASA**.
+5. Vào **Clients → Create Client**, chọn Application type là **Desktop app**, tải về file JSON (`client_secret_*.json`) rồi nạp vào CLI:
+
+```bash
+gdc init --file ~/Downloads/client_secret_xxx.json
+# hoặc chạy `gdc init` để nhập tay Client ID / Client Secret
+```
 
 ---
 
-## Cách sử dụng
-
-### 1. Khởi tạo OAuth (Broker hoặc BYO)
-
-```bash
-# Dùng OAuth Broker (không cần tự tạo Google Cloud Project)
-gds init --broker https://<your-worker>.workers.dev
-
-# Hoặc dùng BYO Client Secrets cá nhân
-gds init --file ~/Downloads/client_secret_xxx.json
-```
-
-Hoặc chạy `gds init` để nhập trực tiếp theo hướng dẫn.
-
-### 2. Thêm các tài khoản Google (chỉ đăng nhập 1 lần/tài khoản)
-
-```bash
-gds add personal --purpose "Cá nhân" --plan "AI Pro"
-gds add work --purpose "Công việc" --plan "AI Plus"
-gds add backup --purpose "Lưu trữ"
-```
-
-### 3. Kiểm tra nhanh toàn bộ tài khoản
-
-```bash
-gds
-# hoặc
-gds check
-```
-
-Các tùy chọn hữu ích:
-
-```bash
-gds check --details            # Xem thêm Drive / Gmail+Photos / Trash
-gds check --sort free          # Sắp xếp theo dung lượng trống giảm dần
-gds check --account personal   # Chỉ kiểm tra 1 tài khoản
-gds check --json               # Xuất JSON để tích hợp script khác
-gds check --csv                # Xuất CSV
-```
-
-### 4. Quản lý & gắn nhãn tài khoản
-
-```bash
-gds list
-gds tag work --plan "AI Pro" --expires 2027-01-15
-gds remove backup              # Thu hồi refresh token phía Google và xóa khỏi máy
-```
-
-### Biến môi trường
+## Biến môi trường
 
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
 | `GDS_CONFIG_DIR` | `~/.config/gds` | Thư mục lưu `store.json` (quyền `0700` / `0600`). |
-| `GDS_BROKER_URL` | *(trống)* | Ghi đè URL của OAuth Broker (Cloudflare Worker). |
+| `GDS_BROKER_URL` | `https://gds.3tsmart.com` | Ghi đè URL của OAuth Broker (Cloudflare Worker). |
 | `NO_COLOR` | *(trống)* | Tắt màu ANSI khi xuất bảng terminal. |
 
 ---
 
 ## Lưu ý về nhận diện gói (`Free`, `AI Plus`, `AI Pro`, `AI Ultra`)
 
-Google không cung cấp Public API chính thức trả về tên thương mại của gói Google One / Google AI. `gds` giải quyết bằng 2 lớp:
+Google không cung cấp Public API chính thức trả về tên thương mại của gói Google One / Google AI. `gdc` giải quyết bằng 2 lớp:
 
 1. **Tự động suy luận** từ `storageQuota.limit` do Drive API trả về.
 2. **Nhãn xác nhận thủ công** (`--plan`) kết hợp kiểm tra tụt/nâng gói tự động (`expectedLimitBytes`), giúp phân biệt chính xác các gói trùng mốc dung lượng (ví dụ Google One 2 TB vs AI Pro 2 TB) và báo ngay khi gói hết hạn rớt về 15 GB.

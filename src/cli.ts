@@ -148,7 +148,7 @@ async function handleAdd(
   const provider = resolveActiveAuthProvider(store);
   if (!provider) {
     throw new Error(
-      "Chưa cấu hình OAuth. Hãy chạy `gds init --broker <url>` (hoặc đặt GDS_BROKER_URL) hay `gds init --file <client_secret.json>`."
+      "Chưa cấu hình OAuth. Hãy chạy `gdc init --broker <url>` (hoặc đặt GDS_BROKER_URL) hay `gdc init --file <client_secret.json>`."
     );
   }
 
@@ -235,7 +235,7 @@ async function checkSingleAccount(
     } else {
       if (!store.oauth) {
         throw new Error(
-          `Thiếu OAuth credentials (BYO) cho tài khoản [${account.alias}]. Hãy chạy \`gds init --file ...\` hoặc \`gds add\` lại.`
+          `Thiếu OAuth credentials (BYO) cho tài khoản [${account.alias}]. Hãy chạy \`gdc init --file ...\` hoặc \`gdc add\` lại.`
         );
       }
       ({ accessToken } = await refreshAccessToken({
@@ -289,7 +289,7 @@ async function handleCheck(opts: {
       console.log(renderCsv([]));
     } else {
       console.log(
-        "Chưa có tài khoản nào được lưu. Chạy `gds init` rồi `gds add` để thêm tài khoản."
+        "Chưa có tài khoản nào được lưu. Chạy `gdc add` để thêm tài khoản."
       );
     }
     return;
@@ -406,7 +406,7 @@ async function handleRemove(
 const program = new Command();
 
 program
-  .name("gds")
+  .name("gdc")
   .description(
     "Kiểm tra nhanh dung lượng và trạng thái nhiều tài khoản Google Drive trên terminal."
   )

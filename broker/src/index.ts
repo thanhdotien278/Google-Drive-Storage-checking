@@ -84,8 +84,8 @@ const LANDING_HTML = `<!doctype html>
   </div>
 
   <h2>Quick Start</h2>
-  <pre><code>gds add personal --purpose "Personal" --plan "AI Pro"
-gds check --details</code></pre>
+  <pre><code>gdc add personal --purpose "Personal" --plan "AI Pro"
+gdc check --details</code></pre>
 
   <p>
     <a href="/privacy">Privacy Policy</a> &middot;
@@ -146,7 +146,7 @@ const PRIVACY_HTML = `<!doctype html>
   </ul>
 
   <h2>4. Data Sharing &amp; Revoking Access</h2>
-  <p>No Google user data is sold, shared, or transferred to third parties or used for advertising. You can revoke access and delete local tokens at any time by running <code>gds remove &lt;alias&gt;</code> or visiting <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</p>
+  <p>No Google user data is sold, shared, or transferred to third parties or used for advertising. You can revoke access and delete local tokens at any time by running <code>gdc remove &lt;alias&gt;</code> or visiting <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</p>
 
   <h2>5. Contact</h2>
   <p>Questions or privacy requests: <a href="mailto:tienthanhapp278@gmail.com">tienthanhapp278@gmail.com</a> · <a href="/">Home</a></p>

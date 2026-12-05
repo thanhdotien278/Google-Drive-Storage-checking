@@ -4,7 +4,7 @@
   "type": "module",
   "description": "CLI tool to check Google Drive storage quota and plan tier across multiple accounts without signing in repeatedly.",
   "bin": {
-    "gds": "./dist/cli.js"
+    "gdc": "./dist/cli.js"
   },
   "scripts": {
     "build": "tsc",

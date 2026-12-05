@@ -1,4 +1,4 @@
-# Google Drive Storage Checking CLI (`gds`)
+# Google Drive Storage Checking CLI (`gdc`)
 
 [![CI](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml/badge.svg)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -6,23 +6,26 @@
 
 [Tiếng Việt](README.vi.md)
 
-A lightweight terminal CLI to check used space, free space, and subscription tier status (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) across multiple Google accounts in parallel — **without signing in to each account repeatedly**.
+A lightweight terminal CLI to check used space, free space, and subscription tier status (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) across multiple Google accounts in parallel — **without signing in to each account repeatedly** and **without creating your own Google Cloud Project**.
+
+*(The CLI command is named `gdc` to avoid colliding with the common zsh/Oh My Zsh alias `gds` = `git diff --staged`.)*
 
 ---
 
 ## Features
 
+- **Zero-Config out of the box:** Connects by default to the stateless Shared OAuth Broker at `https://gds.3tsmart.com` — run `gdc add`, approve once in your browser, and check anytime without re-authenticating.
 - **Parallel multi-account checks:** Queries all configured accounts concurrently via `Promise.allSettled`.
 - **100% Google Policy compliant:**
   - Uses only the official Google Drive API v3 endpoint (`GET /drive/v3/about?fields=user,storageQuota`).
   - Authenticates via **OAuth 2.0 Desktop Loopback (`127.0.0.1`) + PKCE (S256)**.
   - Requests only the minimal **non-sensitive scope** `https://www.googleapis.com/auth/drive.file` — the CLI **cannot read, list, or access any personal files** in your Google Drive.
-  - Zero web scraping, zero browser cookie extraction, zero password storage.
+  - The broker relays token exchange/refresh without storing or logging tokens; zero web scraping, zero browser cookie extraction, zero password storage.
 - **Tier inference & downgrade detection:**
   - Automatically infers plan tiers from `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
   - Supports custom labels (`--plan`, `--purpose`, `--expires`) and warns (`⬇ was ...`) if an account's live quota drops below its expected tier (e.g., an expired AI Pro plan falling back to 15 GB Free).
 - **Flexible output:** Colorized terminal table with progress bars and `80%`/`95%` alerts, Drive / Gmail+Photos / Trash breakdown (`--details`), `--json`, and `--csv`.
-- **Local-only credential storage:** Credentials and refresh tokens are stored in `~/.config/gds/store.json` with strict owner-only permissions (`0700` directory, `0600` file).
+- **Local-only credential storage:** Refresh tokens and settings are stored locally in `~/.config/gds/store.json` with strict owner-only permissions (`0700` directory, `0600` file).
 
 ---
 
@@ -38,24 +41,54 @@ npm run build
 npm link
 ```
 
-After `npm link`, `gds` is available globally in your terminal.
+After `npm link`, `gdc` is available globally in your terminal.
+
+*(Upgrading from an older build that linked `gds`? Run `npm unlink -g google-drive-storage-checking && npm link` to remove the old `gds` shim. Existing accounts in `~/.config/gds/store.json` remain intact.)*
 
 ---
 
-## OAuth Setup (Choose One Mode)
+## Usage (Zero-Config Default Broker)
 
-### Mode 1: Shared OAuth Broker — Recommended for Non-Tech Users
-
-End users **do not need to create a Google Cloud Project**; point the CLI to a stateless Cloudflare Worker OAuth Broker (maintainer deployment guide in [broker/README.md](broker/README.md)):
+By default, `gdc` uses the Shared OAuth Broker at `https://gds.3tsmart.com`, so **no Google Cloud Project or `gdc init` setup is required**.
 
 ```bash
-gds init --broker https://<your-worker>.workers.dev
+# 1. Authenticate each Google account once in your browser
+gdc add personal --purpose "Personal" --plan "AI Pro"
+gdc add work --purpose "Work" --plan "AI Plus"
+gdc add backup --purpose "Backup"
+
+# 2. Check all accounts at once
+gdc
+gdc check --details          # Include Drive / Gmail+Photos / Trash columns
+gdc check --sort free        # Sort by free | used | percent | alias
+gdc check --account personal # Check a single account
+gdc check --json             # JSON output
+gdc check --csv              # CSV output
+
+# 3. Manage saved accounts
+gdc list
+gdc tag work --plan "AI Pro" --expires 2027-01-15
+gdc remove backup            # Revokes refresh token and removes local entry
+```
+
+---
+
+## Advanced: Custom Broker or BYO OAuth Credentials
+
+Only needed if you want to self-host your own broker or manage your own Google Cloud Project quota.
+
+### Option A: Self-Hosted Cloudflare Worker OAuth Broker
+
+Follow [broker/README.md](broker/README.md) to deploy your Worker, then point the CLI to it:
+
+```bash
+gdc init --broker https://<your-worker>.workers.dev
 # or set the GDS_BROKER_URL environment variable
 ```
 
-### Mode 2: BYO OAuth Credentials (Optional Power-User Mode)
+### Option B: BYO OAuth Credentials (Personal Google Cloud Project)
 
-If you prefer managing your own Google Cloud Project quota (never commit credentials to Git):
+Never commit credentials to Git:
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a new project (e.g., `gds-storage-check`).
 2. Go to **APIs & Services → Library**, search for **Google Drive API**, and click **Enable**.
@@ -64,51 +97,29 @@ If you prefer managing your own Google Cloud Project quota (never commit credent
    - Under **Scopes**, add `https://www.googleapis.com/auth/drive.file` (non-sensitive).
 4. **Prevent 7-day token expiration:**
    - Under **Audience / OAuth consent screen**, click **Publish App** to move from `Testing` to **`In Production`**.
-   - Because `drive.file` is non-sensitive, Google does **not** require a CASA security audit. Refresh tokens remain long-lived in `In Production`, so you only sign in once per account.
-   - *(On first sign-in, click **Advanced → Go to ... (unsafe)** on Google's unverified personal app prompt.)*
-5. Go to **Clients → Create Client**, choose **Desktop app**, and download the JSON file (`client_secret_*.json`).
+   - Because `drive.file` is non-sensitive, Google does **not** require a CASA security audit.
+5. Go to **Clients → Create Client**, choose **Desktop app**, download the JSON file (`client_secret_*.json`), and load it:
+
+```bash
+gdc init --file ~/Downloads/client_secret_xxx.json
+# or run `gdc init` to enter Client ID / Secret interactively
+```
 
 ---
 
-## Usage
-
-```bash
-# 1. Configure OAuth once (Broker or BYO)
-gds init --broker https://<your-worker>.workers.dev
-# or: gds init --file ~/Downloads/client_secret_xxx.json
-
-# 2. Authenticate each Google account once
-gds add personal --purpose "Personal" --plan "AI Pro"
-gds add work --purpose "Work" --plan "AI Plus"
-gds add backup --purpose "Backup"
-
-# 3. Check all accounts at once
-gds
-gds check --details          # Include Drive / Gmail+Photos / Trash columns
-gds check --sort free        # Sort by free | used | percent | alias
-gds check --account personal # Check a single account
-gds check --json             # JSON output
-gds check --csv              # CSV output
-
-# 4. Manage saved accounts
-gds list
-gds tag work --plan "AI Pro" --expires 2027-01-15
-gds remove backup            # Revokes refresh token and removes local entry
-```
-
-### Environment Variables
+## Environment Variables
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `GDS_CONFIG_DIR` | `~/.config/gds` | Directory where `store.json` is saved (`0700` dir, `0600` file). |
-| `GDS_BROKER_URL` | *(unset)* | Overrides the OAuth Broker URL (Cloudflare Worker). |
+| `GDS_BROKER_URL` | `https://gds.3tsmart.com` | Overrides the OAuth Broker URL (Cloudflare Worker). |
 | `NO_COLOR` | *(unset)* | Disables ANSI colors in terminal output when set. |
 
 ---
 
 ## Plan Detection Note
 
-Google does not provide a public REST API returning the commercial marketing name of Google One or Google AI plans (`AI Plus`, `AI Pro`, `AI Ultra`). `gds` combines:
+Google does not provide a public REST API returning the commercial marketing name of Google One or Google AI plans (`AI Plus`, `AI Pro`, `AI Ultra`). `gdc` combines:
 1. **Automatic inference** from `storageQuota.limit`.
 2. **Optional manual tags** (`--plan`) with automatic `expectedLimitBytes` downgrade/upgrade detection.
 

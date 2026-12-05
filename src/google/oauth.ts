@@ -140,7 +140,7 @@ export async function exchangeCodeForTokens(
 
   if (!data.refresh_token) {
     throw new AuthError(
-      "Google không trả về refresh_token. Hãy thu hồi quyền app cũ ở Google Account rồi chạy lại `gds add`.",
+      "Google không trả về refresh_token. Hãy thu hồi quyền app cũ ở Google Account rồi chạy lại `gdc add`.",
       "OAUTH_ERROR"
     );
   }
@@ -181,7 +181,7 @@ export async function refreshAccessToken(
     const isInvalidGrant = data.error === "invalid_grant";
     throw new AuthError(
       isInvalidGrant
-        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gds add`."
+        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gdc add`."
         : `Làm mới token thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
       isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
     );
@@ -320,7 +320,7 @@ export async function refreshAccessTokenViaBroker(
     const isInvalidGrant = data?.error === "invalid_grant";
     throw new AuthError(
       isInvalidGrant
-        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gds add`."
+        ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gdc add`."
         : `Làm mới token qua Broker thất bại: ${data?.error_description ?? data?.error ?? res.statusText}`,
       isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
     );
