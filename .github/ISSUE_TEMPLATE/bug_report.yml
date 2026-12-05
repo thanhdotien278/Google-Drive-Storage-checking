@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report an unexpected error or incorrect quota output in gds
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly (redact any email addresses or OAuth tokens).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `gds check --details`
+        2. Observe error output...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version (`node -v`), and gds version (`gds -V`).
+      placeholder: macOS 15, Node v24.21.0, gds 0.1.0
+    validations:
+      required: true

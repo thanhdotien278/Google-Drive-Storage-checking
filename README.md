@@ -1,26 +1,34 @@
 # Google Drive Storage Checking CLI (`gds`)
 
-Công cụ CLI nhẹ chạy trên terminal giúp kiểm tra nhanh dung lượng đã dùng, dung lượng còn trống và trạng thái gói tài khoản (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) cho nhiều tài khoản Google cùng lúc mà **không cần đăng nhập lại từng tài khoản**.
+[![CI](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml/badge.svg)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/thanhdotien278/Google-Drive-Storage-checking)](https://github.com/thanhdotien278/Google-Drive-Storage-checking/releases)
 
-## Tính năng chính
+[Tiếng Việt](README.vi.md)
 
-- **Kiểm tra đa tài khoản song song:** Chỉ mất ~1 giây để kiểm tra nhiều tài khoản bằng `Promise.allSettled`.
-- **Tuân thủ 100% chính sách Google:**
-  - Chỉ gọi Google Drive API v3 chính thức (`GET /drive/v3/about?fields=user,storageQuota`).
-  - Xác thực **OAuth 2.0 Desktop Loopback (`127.0.0.1`) + PKCE (S256)**.
-  - Chỉ xin đúng 1 quyền tối thiểu `https://www.googleapis.com/auth/drive.file` (**Non-sensitive scope**): ứng dụng **không thể đọc, liệt kê hay truy cập bất kỳ file cá nhân nào** trong Google Drive của bạn.
-  - Không scrape web, không trích xuất cookie trình duyệt, không lưu mật khẩu.
-- **Nhận diện gói & cảnh báo tụt gói (`Downgrade Detection`):**
-  - Tự động suy luận gói từ `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
-  - Cho phép gắn nhãn thủ công (`--plan`, `--purpose`, `--expires`) và tự động phát hiện cảnh báo `⬇ was ...` nếu tài khoản bị tụt hạn mức (ví dụ hết hạn gói AI Pro rớt về 15 GB Free).
-- **Xuất dữ liệu linh hoạt:** Bảng terminal có progress bar + cảnh báo `80%`/`95%`, chi tiết `Drive / Gmail+Photos / Trash` (`--details`), `--json`, `--csv`.
-- **Bảo mật cục bộ:** Credentials và refresh token lưu tại `~/.config/gds/store.json` với phân quyền chỉ chủ sở hữu đọc/ghi (`0700` cho thư mục, `0600` cho file).
+A lightweight terminal CLI to check used space, free space, and subscription tier status (`Free`, `Google One`, `AI Plus`, `AI Pro`, `AI Ultra`, `Workspace/Unlimited`) across multiple Google accounts in parallel — **without signing in to each account repeatedly**.
 
 ---
 
-## Cài đặt
+## Features
 
-Yêu cầu **Node.js >= 20**.
+- **Parallel multi-account checks:** Queries all configured accounts concurrently via `Promise.allSettled`.
+- **100% Google Policy compliant:**
+  - Uses only the official Google Drive API v3 endpoint (`GET /drive/v3/about?fields=user,storageQuota`).
+  - Authenticates via **OAuth 2.0 Desktop Loopback (`127.0.0.1`) + PKCE (S256)**.
+  - Requests only the minimal **non-sensitive scope** `https://www.googleapis.com/auth/drive.file` — the CLI **cannot read, list, or access any personal files** in your Google Drive.
+  - Zero web scraping, zero browser cookie extraction, zero password storage.
+- **Tier inference & downgrade detection:**
+  - Automatically infers plan tiers from `storageQuota.limit` (`15 GB`, `100 GB`, `200 GB`, `400 GB`, `2 TB`, `5 TB`, `10 TB`, `20 TB`, `30 TB`, `Unlimited`).
+  - Supports custom labels (`--plan`, `--purpose`, `--expires`) and warns (`⬇ was ...`) if an account's live quota drops below its expected tier (e.g., an expired AI Pro plan falling back to 15 GB Free).
+- **Flexible output:** Colorized terminal table with progress bars and `80%`/`95%` alerts, Drive / Gmail+Photos / Trash breakdown (`--details`), `--json`, and `--csv`.
+- **Local-only credential storage:** Credentials and refresh tokens are stored in `~/.config/gds/store.json` with strict owner-only permissions (`0700` directory, `0600` file).
+
+---
+
+## Quick Start
+
+Requires **Node.js >= 20**.
 
 ```bash
 git clone https://github.com/thanhdotien278/Google-Drive-Storage-checking.git
@@ -30,89 +38,77 @@ npm run build
 npm link
 ```
 
-Sau khi `npm link`, bạn có thể gọi lệnh `gds` ở bất kỳ thư mục nào trong terminal.
+After `npm link`, `gds` is available globally in your terminal.
 
 ---
 
-## Hướng dẫn thiết lập Google Cloud OAuth (chỉ làm 1 lần)
+## Google Cloud OAuth Setup (One-Time)
 
-Ứng dụng sử dụng mô hình **BYO OAuth Credentials** (bạn tự tạo Client ID miễn phí trên Google Cloud Project của riêng bạn; **tuyệt đối không commit file credentials lên Git**):
+`gds` follows the **Bring Your Own (BYO) OAuth Credentials** model. Each user creates a free Google Cloud Project and Desktop OAuth Client ID (never commit credentials to Git):
 
-1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) và tạo một Project mới (miễn phí, ví dụ `gds-storage-check`).
-2. Vào **APIs & Services → Library**, tìm **Google Drive API** và nhấn **Enable**.
-3. Vào **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform**):
-   - Chọn User Type là **External**, điền tên app và email hỗ trợ.
-   - Ở mục **Scopes**, thêm `https://www.googleapis.com/auth/drive.file` (Non-sensitive scope).
-4. **Rất quan trọng — tránh hết hạn token sau 7 ngày:**
-   - Trong **Audience / OAuth consent screen**, nhấn **Publish App** để chuyển trạng thái từ `Testing` sang **`In Production`**.
-   - Vì chỉ dùng scope `drive.file` (non-sensitive), Google **không yêu cầu kiểm duyệt bảo mật CASA**. Khi ở trạng thái `In Production`, `refresh_token` dùng lâu dài và bạn chỉ phải đăng nhập OAuth 1 lần cho mỗi tài khoản.
-   - *(Khi đăng nhập lần đầu, Google có thể hiện cảnh báo "Google hasn't verified this app"; bạn chọn **Advanced → Go to ... (unsafe)** vì đây là app do chính bạn tạo).*
-5. Vào **Clients → Create Client**, chọn Application type là **Desktop app**, sau đó tải về file JSON (`client_secret_*.json`).
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a new project (e.g., `gds-storage-check`).
+2. Go to **APIs & Services → Library**, search for **Google Drive API**, and click **Enable**.
+3. Go to **APIs & Services → OAuth consent screen** (or **Google Auth Platform**):
+   - Choose **External**, fill in app name and support email.
+   - Under **Scopes**, add `https://www.googleapis.com/auth/drive.file` (non-sensitive).
+4. **Prevent 7-day token expiration:**
+   - Under **Audience / OAuth consent screen**, click **Publish App** to move from `Testing` to **`In Production`**.
+   - Because `drive.file` is non-sensitive, Google does **not** require a CASA security audit. Refresh tokens remain long-lived in `In Production`, so you only sign in once per account.
+   - *(On first sign-in, click **Advanced → Go to ... (unsafe)** on Google's unverified personal app prompt.)*
+5. Go to **Clients → Create Client**, choose **Desktop app**, and download the JSON file (`client_secret_*.json`).
 
 ---
 
-## Cách sử dụng
-
-### 1. Khởi tạo OAuth Credentials
+## Usage
 
 ```bash
+# 1. Configure OAuth credentials once
 gds init --file ~/Downloads/client_secret_xxx.json
-```
 
-Hoặc chạy `gds init` để nhập trực tiếp theo hướng dẫn.
+# 2. Authenticate each Google account once
+gds add personal --purpose "Personal" --plan "AI Pro"
+gds add work --purpose "Work" --plan "AI Plus"
+gds add backup --purpose "Backup"
 
-### 2. Thêm các tài khoản Google (chỉ đăng nhập 1 lần/tài khoản)
-
-```bash
-gds add personal --purpose "Cá nhân" --plan "AI Pro"
-gds add work --purpose "Công việc" --plan "AI Plus"
-gds add backup --purpose "Lưu trữ"
-```
-
-### 3. Kiểm tra nhanh toàn bộ tài khoản
-
-```bash
+# 3. Check all accounts at once
 gds
-# hoặc
-gds check
-```
+gds check --details          # Include Drive / Gmail+Photos / Trash columns
+gds check --sort free        # Sort by free | used | percent | alias
+gds check --account personal # Check a single account
+gds check --json             # JSON output
+gds check --csv              # CSV output
 
-Các tùy chọn hữu ích:
-
-```bash
-gds check --details            # Xem thêm Drive / Gmail+Photos / Trash
-gds check --sort free          # Sắp xếp theo dung lượng trống giảm dần
-gds check --account personal   # Chỉ kiểm tra 1 tài khoản
-gds check --json               # Xuất JSON để tích hợp script khác
-gds check --csv                # Xuất CSV
-```
-
-### 4. Quản lý & gắn nhãn tài khoản
-
-```bash
+# 4. Manage saved accounts
 gds list
 gds tag work --plan "AI Pro" --expires 2027-01-15
-gds remove backup              # Thu hồi refresh token phía Google và xóa khỏi máy
+gds remove backup            # Revokes refresh token and removes local entry
 ```
+
+### Environment Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `GDS_CONFIG_DIR` | `~/.config/gds` | Directory where `store.json` is saved (`0700` dir, `0600` file). |
+| `NO_COLOR` | *(unset)* | Disables ANSI colors in terminal output when set. |
 
 ---
 
-## Lưu ý về nhận diện gói (`Free`, `AI Plus`, `AI Pro`, `AI Ultra`)
+## Plan Detection Note
 
-Google không cung cấp Public API chính thức trả về tên thương mại của gói Google One / Google AI. `gds` giải quyết bằng 2 lớp:
-
-1. **Tự động suy luận** từ `storageQuota.limit` do Drive API trả về.
-2. **Nhãn xác nhận thủ công** (`--plan`) kết hợp kiểm tra tụt/nâng gói tự động (`expectedLimitBytes`), giúp phân biệt chính xác các gói trùng mốc dung lượng (ví dụ Google One 2 TB vs AI Pro 2 TB) và báo ngay khi gói hết hạn rớt về 15 GB.
+Google does not provide a public REST API returning the commercial marketing name of Google One or Google AI plans (`AI Plus`, `AI Pro`, `AI Ultra`). `gds` combines:
+1. **Automatic inference** from `storageQuota.limit`.
+2. **Optional manual tags** (`--plan`) with automatic `expectedLimitBytes` downgrade/upgrade detection.
 
 ---
 
-## Phát triển & Kiểm thử
+## Development & Community
 
-```bash
-npm run build
-npx vitest run --reporter=verbose
-```
+- Run build & tests: `npm run build && npx vitest run --reporter=verbose`
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security policy: [SECURITY.md](SECURITY.md)
+- Roadmap: [ROADMAP.md](ROADMAP.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Google Drive Storage Checking CLI (gds)"
+version: 0.1.0
+date-released: "2026-12-05"
+license: MIT
+repository-code: "https://github.com/thanhdotien278/Google-Drive-Storage-checking"
+authors:
+  - alias: thanhdotien278
+keywords:
+  - google-drive
+  - google-one
+  - storage-quota
+  - cli
+  - oauth2
+  - typescript

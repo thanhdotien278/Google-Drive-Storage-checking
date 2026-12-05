@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new feature or enhancement for gds
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the CLI flag, behavior, or output you would like to see.
+    validations:
+      required: true
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: Google Policy Compliance
+      options:
+        - label: This feature uses only official Google APIs and does not require scraping or broad Drive read permissions.
+          required: true
