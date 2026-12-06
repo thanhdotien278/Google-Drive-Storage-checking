@@ -93,4 +93,34 @@ describe("UI renderers", () => {
     expect(renderCheckTable([])).toContain("gdc add");
     expect(renderAccountsTable([])).toContain("gdc add");
   });
+
+  it("renders Groups column in accounts, check tables, and CSV when present", () => {
+    const results = buildSampleResults().map((r, idx) =>
+      idx === 0 ? { ...r, groups: ["work", "ai-pro"] } : r
+    );
+    const checkOut = renderCheckTable(results, { useColor: false });
+    expect(checkOut).toContain("Groups");
+    expect(checkOut).toContain("work, ai-pro");
+
+    const csvOut = renderCsv(results);
+    const csvLines = csvOut.split("\n");
+    expect(csvLines[0].endsWith(",groups")).toBe(true);
+    expect(csvLines[1].endsWith(",work|ai-pro")).toBe(true);
+
+    const accountsOut = renderAccountsTable(
+      [
+        {
+          alias: "personal",
+          email: "me@gmail.com",
+          groups: ["work", "ai-pro"],
+          refreshToken: "1//rt",
+          addedAt: "2026-12-05T00:00:00.000Z",
+          updatedAt: "2026-12-05T00:00:00.000Z",
+        },
+      ],
+      { useColor: false }
+    );
+    expect(accountsOut).toContain("Groups");
+    expect(accountsOut).toContain("work, ai-pro");
+  });
 });

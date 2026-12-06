@@ -4,9 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type AccountRecord,
+  filterAccountsByGroup,
   findAccount,
   getStorePath,
   loadStore,
+  normalizeGroups,
   parseGoogleClientSecretsFile,
   removeAccountFromStore,
   saveStore,
@@ -135,5 +137,40 @@ describe("local store", () => {
       brokerUrl: "https://gdc-oauth-broker.example.workers.dev",
     });
     expect(loaded.accounts[1].authSource).toBeUndefined();
+  });
+
+  it("normalizes and filters accounts by groups", () => {
+    expect(normalizeGroups(" Work, ai-pro , work, ")).toEqual(["work", "ai-pro"]);
+
+    const accounts: AccountRecord[] = [
+      {
+        alias: "a1",
+        email: "a1@gmail.com",
+        groups: ["work", "ai-pro"],
+        refreshToken: "1//a1",
+        addedAt: "2026-12-05T00:00:00.000Z",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+      {
+        alias: "a2",
+        email: "a2@gmail.com",
+        groups: ["backup"],
+        refreshToken: "1//a2",
+        addedAt: "2026-12-05T00:00:00.000Z",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+      {
+        alias: "a3",
+        email: "a3@gmail.com",
+        refreshToken: "1//a3",
+        addedAt: "2026-12-05T00:00:00.000Z",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+    ];
+
+    expect(filterAccountsByGroup(accounts, "WORK").map((a) => a.alias)).toEqual(["a1"]);
+    expect(filterAccountsByGroup(accounts, "backup,personal").map((a) => a.alias)).toEqual(["a2"]);
+    expect(filterAccountsByGroup(accounts, "missing")).toEqual([]);
+    expect(filterAccountsByGroup(accounts)).toHaveLength(3);
   });
 });

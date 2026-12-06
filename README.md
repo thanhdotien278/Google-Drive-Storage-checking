@@ -19,10 +19,9 @@ Check Google Drive storage usage, free space, and plan tier status (`Free`, `Goo
 - **Zero-Config OAuth (Sign In Once):** Connects out of the box to the shared stateless broker at [`https://gdc.3tsmart.com`](https://gdc.3tsmart.com) using OAuth 2.0 Loopback (`127.0.0.1`) + PKCE (`S256`). No Google Cloud Project needed.
 - **Plan Inference & Downgrade Alerts:** Automatically recognizes tiers from `15 GB` to `30 TB` and `Unlimited`, pairs with custom `--plan` tags, and flags `⬇ was ...` or `⬆ was ...` if live capacity changes.
 - **Per-Service Breakdown & Thresholds:** Color-coded progress bars alert you at `80%` (⚠ warning) and `95%` (❗ critical). Pass `--details` (`-d`) to inspect **Drive**, **Gmail+Photos**, and **Trash** usage separately.
-- **Sorting, Filtering & SI Units:** Sort accounts by `free`, `used`, `percent`, or `alias`, target one account via `-a/--account`, toggle decimal `1000` units with `--si`, or disable ANSI colors with `NO_COLOR`.
-- **Script-Ready JSON & CSV Export:** Emit structured `--json` payloads (with raw bytes, percentages, and plan change flags) or RFC-compliant `--csv` rows for cron jobs, shell scripts, and spreadsheets.
-- **Account Tagging & Offline List:** Annotate each account with `--purpose`, `--plan`, and renewal date `--expires`. Review saved metadata offline with `gdc list`, or unlink cleanly via `gdc remove`.
-- **Portable Config, Self-Host & BYO:** Copy a single `~/.config/gdc/store.json` file (`0600`) when moving machines without re-authenticating, or switch to a self-hosted Worker (`gdc init --broker`) or BYO OAuth client (`gdc init --file`).
+- **Sorting, Filtering, Groups & SI Units:** Sort accounts by `free`, `used`, `percent`, or `alias`, target one account via `-a/--account`, organize and filter by `--group` (`work`, `backup`, etc.), toggle decimal `1000` units with `--si`, or disable ANSI colors with `NO_COLOR`.
+- **Interactive HTML Chart Report (`gdc report`):** Generate a self-contained offline HTML dashboard with SVG service breakdown donut and per-account stacked bar charts, interactive group pills, Light/Dark mode, and CSV/Print export.
+- **Encrypted Backup & Portability:** Export AES-256-GCM encrypted backups (`gdc export --encrypted`) and merge across machines (`gdc import`), or switch to a self-hosted Worker (`gdc init --broker`) or BYO OAuth client (`gdc init --file`).
 
 ---
 
@@ -50,10 +49,13 @@ Check Google Drive storage usage, free space, and plan tier status (`Free`, `Goo
 
 | Command | Key Flags | What It Does |
 | :--- | :--- | :--- |
-| `gdc` / `gdc check` | `-a` `-d` `--sort` `--si` `--json` `--csv` | Checks all saved accounts in parallel, renders colored usage bars, warnings, and totals. |
-| `gdc add [alias]` | `--purpose` `--plan` `--expires` | Runs 1-time browser OAuth (`127.0.0.1` + PKCE) and saves the refresh token locally. |
-| `gdc tag <alias>` | `--plan` `--purpose` `--expires` `--clear-plan` | Updates plan label, purpose note, or renewal date, or restores automatic tier inference. |
-| `gdc list` | — | Lists saved aliases, emails, purposes, plan tags, and expiration dates completely offline. |
+| `gdc` / `gdc check` | `-a` `-g` `-d` `--sort` `--si` `--json` `--csv` | Checks all (or `--group`-filtered) saved accounts in parallel, renders colored usage bars, warnings, and totals. |
+| `gdc report` | `-o` `-a` `-g` `--sort` `--si` `--title` `--open` | Generates an offline interactive HTML report with SVG donut & bar charts and group filtering. |
+| `gdc add [alias]` | `--purpose` `-g/--group` `--plan` `--expires` | Runs 1-time browser OAuth (`127.0.0.1` + PKCE) and saves the refresh token locally. |
+| `gdc tag <alias>` | `--plan` `--purpose` `-g` `--add-group` `--remove-group` `--expires` | Updates plan label, purpose note, groups, or renewal date. |
+| `gdc list` | `-g/--group` | Lists saved aliases, emails, purposes, groups, plan tags, and expiration dates completely offline. |
+| `gdc export` | `-o` `-g` `--encrypted` `--passphrase` | Exports accounts to JSON or an AES-256-GCM encrypted backup (`0600`). |
+| `gdc import <file>` | `--passphrase` `--replace` | Imports and merges (or replaces) accounts from an encrypted or plaintext backup. |
 | `gdc remove <alias>` | `--no-revoke` | Deletes an account from local storage and revokes its refresh token at Google by default. |
 | `gdc init` | `-b/--broker` `-f/--file` `--client-id` `--client-secret` | Optional: point to a self-hosted Cloudflare Worker broker or load BYO Google Cloud credentials. |
 
