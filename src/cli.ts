@@ -1,8 +1,16 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import { Command } from "commander";
+import { pathToFileURL } from "node:url";
+import { Command, Option } from "commander";
 import { resolveAccountPlan } from "./domain/plan-detector.js";
 import { computeQuota, formatBytes } from "./domain/quota.js";
 import { fetchDriveAbout } from "./google/drive.js";
@@ -92,7 +100,7 @@ async function promptText(question: string): Promise<string> {
 }
 
 async function promptSecret(question: string): Promise<string> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  if (!process.stdin.isTTY) {
     throw new Error(
       "Thiếu passphrase trong môi trường non-interactive. Hãy truyền `--passphrase <text>` hoặc biến `GDC_PASSPHRASE`."
     );
@@ -100,37 +108,60 @@ async function promptSecret(question: string): Promise<string> {
 
   return new Promise<string>((resolve, reject) => {
     const stdin = process.stdin;
-    const stdout = process.stdout;
+    const out = process.stderr;
     const wasRaw = Boolean(stdin.isRaw);
     let value = "";
+    let settled = false;
 
-    stdout.write(question);
+    out.write(question);
     stdin.setRawMode(true);
     stdin.resume();
     stdin.setEncoding("utf8");
 
     const cleanup = () => {
       stdin.removeListener("data", onData);
-      stdin.setRawMode(wasRaw);
+      stdin.removeListener("error", onError);
+      stdin.removeListener("end", onEnd);
+      if (stdin.isTTY) {
+        stdin.setRawMode(wasRaw);
+      }
       stdin.pause();
     };
 
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onError = (err: Error) => fail(err);
+    const onEnd = () => fail(new Error("Đã hủy nhập mật khẩu (EOF)."));
+
     const onData = (chunk: string) => {
+      if (chunk.startsWith("\u001b")) {
+        return;
+      }
       for (const ch of chunk) {
         if (ch === "\r" || ch === "\n") {
-          stdout.write("\n");
+          out.write("\n");
+          settled = true;
           cleanup();
           resolve(value);
           return;
         }
-        if (ch === "\u0003") {
-          stdout.write("\n");
-          cleanup();
-          reject(new Error("Đã hủy nhập mật khẩu."));
+        if (ch === "\u0003" || ch === "\u0004") {
+          out.write("\n");
+          fail(new Error("Đã hủy nhập mật khẩu."));
           return;
         }
         if (ch === "\u007f" || ch === "\b") {
-          value = value.slice(0, -1);
+          const chars = Array.from(value);
+          chars.pop();
+          value = chars.join("");
+          continue;
+        }
+        if (ch.charCodeAt(0) < 0x20) {
           continue;
         }
         value += ch;
@@ -138,12 +169,15 @@ async function promptSecret(question: string): Promise<string> {
     };
 
     stdin.on("data", onData);
+    stdin.on("error", onError);
+    stdin.on("end", onEnd);
   });
 }
 
 async function resolvePassphrase(
   explicitPassphrase?: string,
-  promptLabel = "Nhập passphrase: "
+  promptLabel = "Nhập passphrase: ",
+  options?: { confirm?: boolean }
 ): Promise<string> {
   const candidate =
     explicitPassphrase ?? process.env.GDC_PASSPHRASE;
@@ -153,6 +187,12 @@ async function resolvePassphrase(
   const entered = await promptSecret(promptLabel);
   if (!entered) {
     throw new Error("Passphrase không được để trống.");
+  }
+  if (options?.confirm) {
+    const confirmed = await promptSecret("Nhập lại passphrase để xác nhận: ");
+    if (entered !== confirmed) {
+      throw new Error("Hai lần nhập passphrase không khớp.");
+    }
   }
   return entered;
 }
@@ -359,6 +399,12 @@ async function checkSingleAccount(
   }
 }
 
+function assertValidGroupFlag(group?: string): void {
+  if (group !== undefined && normalizeGroups(group).length === 0) {
+    throw new Error("Giá trị `--group` không hợp lệ hoặc bị trống.");
+  }
+}
+
 async function runAccountChecks(
   store: StoreData,
   opts: { account?: string; group?: string; sort?: SortKey }
@@ -366,6 +412,11 @@ async function runAccountChecks(
   results: AccountCheckResult[];
   emptyReason?: "no_accounts" | "no_group_match";
 }> {
+  if (opts.account && opts.group !== undefined) {
+    throw new Error("Không dùng đồng thời `--account` và `--group`.");
+  }
+  assertValidGroupFlag(opts.group);
+
   if (store.accounts.length === 0) {
     return { results: [], emptyReason: "no_accounts" };
   }
@@ -377,7 +428,7 @@ async function runAccountChecks(
       throw new Error(`Không tìm thấy tài khoản "${opts.account}".`);
     }
     targets = [found];
-  } else if (opts.group) {
+  } else if (opts.group !== undefined) {
     targets = filterAccountsByGroup(store.accounts, opts.group);
     if (targets.length === 0) {
       return { results: [], emptyReason: "no_group_match" };
@@ -478,6 +529,7 @@ async function handleReport(opts: {
     title: opts.title,
     si: opts.si,
     groupFilter: opts.group,
+    sort: opts.sort,
   });
   writeFileSync(outPath, html, "utf8");
 
@@ -485,7 +537,10 @@ async function handleReport(opts: {
     `Đã xuất báo cáo HTML (${results.length} tài khoản) tại ${outPath}`
   );
   if (opts.open) {
-    openBrowser(`file://${outPath}`);
+    openBrowser(pathToFileURL(outPath).href);
+  }
+  if (results.length > 0 && results.every((r) => !r.ok)) {
+    process.exitCode = 1;
   }
 }
 
@@ -498,11 +553,8 @@ function resolveUpdatedGroups(
     clearGroups?: boolean;
   }
 ): string[] | undefined {
-  if (opts.clearGroups) {
-    return undefined;
-  }
-
   const touched =
+    Boolean(opts.clearGroups) ||
     opts.group !== undefined ||
     opts.addGroup !== undefined ||
     opts.removeGroup !== undefined;
@@ -510,11 +562,15 @@ function resolveUpdatedGroups(
     return existing;
   }
 
-  let next =
-    opts.group !== undefined
+  let next = opts.clearGroups
+    ? []
+    : opts.group !== undefined
       ? normalizeGroups(opts.group)
       : normalizeGroups(existing);
 
+  if (opts.clearGroups && opts.group !== undefined) {
+    next = normalizeGroups(opts.group);
+  }
   if (opts.addGroup !== undefined) {
     next = normalizeGroups([...next, ...normalizeGroups(opts.addGroup)]);
   }
@@ -563,12 +619,14 @@ function handleTag(
 }
 
 function handleList(opts: { group?: string }): void {
+  assertValidGroupFlag(opts.group);
   const store = loadStore();
-  const accounts = opts.group
-    ? filterAccountsByGroup(store.accounts, opts.group)
-    : store.accounts;
+  const accounts =
+    opts.group !== undefined
+      ? filterAccountsByGroup(store.accounts, opts.group)
+      : store.accounts;
 
-  if (opts.group && accounts.length === 0) {
+  if (opts.group !== undefined && accounts.length === 0) {
     console.log(`Không có tài khoản nào thuộc nhóm "${opts.group}".`);
     return;
   }
@@ -582,14 +640,22 @@ async function handleExport(opts: {
   encrypted?: boolean;
   passphrase?: string;
 }): Promise<void> {
+  assertValidGroupFlag(opts.group);
+  if (opts.passphrase !== undefined && !opts.encrypted) {
+    throw new Error(
+      "Cần truyền kèm cờ `--encrypted` khi sử dụng `--passphrase`."
+    );
+  }
+
   const store = loadStore();
-  const matched = opts.group
-    ? filterAccountsByGroup(store.accounts, opts.group)
-    : store.accounts;
+  const matched =
+    opts.group !== undefined
+      ? filterAccountsByGroup(store.accounts, opts.group)
+      : store.accounts;
 
   if (matched.length === 0) {
     throw new Error(
-      opts.group
+      opts.group !== undefined
         ? `Không có tài khoản nào thuộc nhóm "${opts.group}" để export.`
         : "Chưa có tài khoản nào để export."
     );
@@ -599,7 +665,8 @@ async function handleExport(opts: {
   if (opts.encrypted) {
     passphrase = await resolvePassphrase(
       opts.passphrase,
-      "Nhập passphrase để mã hóa backup: "
+      "Nhập passphrase để mã hóa backup: ",
+      { confirm: true }
     );
   } else {
     console.error(
@@ -620,8 +687,15 @@ async function handleExport(opts: {
 
   const defaultName = opts.encrypted ? "gdc-backup.enc.json" : "gdc-backup.json";
   const outPath = path.resolve(opts.out?.trim() || defaultName);
-  mkdirSync(path.dirname(outPath), { recursive: true });
-  writeFileSync(outPath, serialized, { encoding: "utf8", mode: 0o600 });
+  const outDir = path.dirname(outPath);
+  mkdirSync(outDir, { recursive: true });
+  const tmpPath = path.join(
+    outDir,
+    `.${path.basename(outPath)}.${process.pid}.${Date.now()}.tmp`
+  );
+  writeFileSync(tmpPath, serialized, { encoding: "utf8", mode: 0o600 });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, outPath);
   chmodSync(outPath, 0o600);
 
   console.log(
@@ -727,7 +801,14 @@ program
   .option("-d, --details", "Hiển thị thêm Drive / Gmail+Photos / Trash")
   .option("--json", "Xuất kết quả dạng JSON")
   .option("--csv", "Xuất kết quả dạng CSV")
-  .option("--sort <key>", "Sắp xếp theo: free | used | percent | alias")
+  .addOption(
+    new Option("--sort <key>", "Sắp xếp theo: free | used | percent | alias").choices([
+      "free",
+      "used",
+      "percent",
+      "alias",
+    ])
+  )
   .option("--si", "Hiển thị theo hệ thập phân SI (1000) thay vì 1024")
   .action(handleCheck);
 
@@ -737,7 +818,14 @@ program
   .option("-o, --out <path>", "Đường dẫn file HTML đầu ra", "gdc-report.html")
   .option("-a, --account <alias>", "Chỉ báo cáo 1 tài khoản theo alias/email")
   .option("-g, --group <groups>", "Lọc tài khoản theo nhóm")
-  .option("--sort <key>", "Sắp xếp theo: free | used | percent | alias")
+  .addOption(
+    new Option("--sort <key>", "Sắp xếp theo: free | used | percent | alias").choices([
+      "free",
+      "used",
+      "percent",
+      "alias",
+    ])
+  )
   .option("--si", "Hiển thị theo hệ thập phân SI (1000) thay vì 1024")
   .option("--title <text>", "Tiêu đề báo cáo HTML")
   .option("--open", "Mở báo cáo trên trình duyệt sau khi xuất")

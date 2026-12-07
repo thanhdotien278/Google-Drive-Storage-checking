@@ -58,8 +58,9 @@ export function filterAccountsByGroup(
   accounts: AccountRecord[],
   groupFilter?: string
 ): AccountRecord[] {
+  if (groupFilter === undefined) return accounts;
   const targets = normalizeGroups(groupFilter);
-  if (targets.length === 0) return accounts;
+  if (targets.length === 0) return [];
 
   return accounts.filter((acc) => {
     const accGroups = normalizeGroups(acc.groups);

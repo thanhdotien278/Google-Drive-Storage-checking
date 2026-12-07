@@ -170,6 +170,7 @@ describe("local store", () => {
 
     expect(filterAccountsByGroup(accounts, "WORK").map((a) => a.alias)).toEqual(["a1"]);
     expect(filterAccountsByGroup(accounts, "backup,personal").map((a) => a.alias)).toEqual(["a2"]);
+    expect(filterAccountsByGroup(accounts, " , ")).toEqual([]);
     expect(filterAccountsByGroup(accounts, "missing")).toEqual([]);
     expect(filterAccountsByGroup(accounts)).toHaveLength(3);
   });

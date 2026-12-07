@@ -4,6 +4,7 @@ export interface HtmlReportOptions {
   title?: string;
   si?: boolean;
   groupFilter?: string;
+  sort?: "free" | "used" | "percent" | "alias";
   checkedAt?: string;
 }
 
@@ -36,12 +37,14 @@ export function renderHtmlReport(
   const si = Boolean(options?.si);
   const checkedAt = options?.checkedAt || new Date().toISOString();
   const groupFilter = options?.groupFilter?.trim() || "";
+  const sort = options?.sort || "percent";
 
   const payload = safeJsonForScript({
     title,
     si,
     checkedAt,
     groupFilter,
+    sort,
     results,
   });
 
@@ -55,6 +58,7 @@ export function renderHtmlReport(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;">
 <title>${safeTitle}</title>
 <style>
   :root {
@@ -488,7 +492,7 @@ export function renderHtmlReport(
             <th class="num">Free</th>
             <th class="num">Total</th>
             <th>Usage</th>
-            <th class="num">Drive</th>
+            <th class="num">Drive (Active)</th>
             <th class="num">Gmail+Photos</th>
             <th class="num">Trash</th>
             <th>Expires</th>
@@ -545,8 +549,9 @@ export function renderHtmlReport(
     group: "ALL",
     search: "",
     status: "all",
-    sort: "percent",
+    sort: DATA.sort || "percent",
   };
+  document.getElementById("sort-select").value = state.sort;
 
   const checkedDate = new Date(DATA.checkedAt);
   document.getElementById("checked-at").textContent = Number.isNaN(checkedDate.getTime())
@@ -614,6 +619,7 @@ export function renderHtmlReport(
       if (state.sort === "free") {
         const af = a.quota.freeBytes === null ? Infinity : a.quota.freeBytes;
         const bf = b.quota.freeBytes === null ? Infinity : b.quota.freeBytes;
+        if (af === bf) return a.alias.localeCompare(b.alias);
         return bf - af;
       }
       return (b.quota.usagePercent ?? -1) - (a.quota.usagePercent ?? -1);
@@ -654,14 +660,24 @@ export function renderHtmlReport(
     const ok = items.filter((r) => r.ok);
     const failed = items.length - ok.length;
     const totalUsed = ok.reduce((s, r) => s + r.quota.usageBytes, 0);
+    const limitedUsed = ok
+      .filter((r) => r.quota.limitBytes !== null)
+      .reduce((s, r) => s + r.quota.usageBytes, 0);
     const totalFree = ok.reduce((s, r) => s + (r.quota.freeBytes || 0), 0);
     const totalCap = ok.reduce((s, r) => s + (r.quota.limitBytes || 0), 0);
     const hasUnlimited = ok.some((r) => r.quota.limitBytes === null);
     const totalTrash = ok.reduce((s, r) => s + r.quota.usageInDriveTrashBytes, 0);
-    const alerts = ok.filter(
+    const quotaAlerts = ok.filter(
       (r) => r.quota.status === "warning" || r.quota.status === "critical" || r.plan?.change === "downgraded"
     ).length;
-    const usedPct = totalCap > 0 ? ((totalUsed / totalCap) * 100).toFixed(1) + "%" : "N/A";
+    const alerts = quotaAlerts + failed;
+    const usedPct = totalCap > 0 ? ((limitedUsed / totalCap) * 100).toFixed(1) + "%" : "N/A";
+    const capacityText =
+      totalCap > 0
+        ? formatBytes(totalCap) + (hasUnlimited ? "+Unlimited" : "") + " (" + usedPct + ")"
+        : hasUnlimited
+          ? "Unlimited"
+          : "0 B";
 
     const cards = [
       {
@@ -672,7 +688,7 @@ export function renderHtmlReport(
       {
         label: "Total Used",
         value: formatBytes(totalUsed),
-        sub: "Capacity: " + formatBytes(totalCap) + (hasUnlimited ? "+Unlimited" : "") + " (" + usedPct + ")",
+        sub: "Capacity: " + capacityText,
       },
       {
         label: "Total Free",
@@ -682,7 +698,7 @@ export function renderHtmlReport(
       {
         label: "Trash & Alerts",
         value: formatBytes(totalTrash),
-        sub: alerts + " cảnh báo dung lượng / tụt gói",
+        sub: alerts + " cảnh báo (≥80% / tụt gói / lỗi)",
       },
     ];
 
@@ -1013,6 +1029,7 @@ export function renderHtmlReport(
         const barWidth = pct === null ? 100 : Math.max(2, Math.min(100, pct));
         const pctLabel = pct === null ? "Unlimited" : pct.toFixed(1) + "%";
 
+        const driveActive = Math.max(0, r.quota.usageInDriveBytes - r.quota.usageInDriveTrashBytes);
         return (
           "<tr>" +
           "<td><strong>" + esc(r.alias) + "</strong></td>" +
@@ -1030,7 +1047,7 @@ export function renderHtmlReport(
           '"></div></div><span class="muted">' +
           esc(pctLabel) +
           "</span></td>" +
-          '<td class="num">' + esc(formatBytes(r.quota.usageInDriveBytes)) + "</td>" +
+          '<td class="num">' + esc(formatBytes(driveActive)) + "</td>" +
           '<td class="num">' + esc(formatBytes(r.quota.otherUsageBytes)) + "</td>" +
           '<td class="num">' + esc(formatBytes(r.quota.usageInDriveTrashBytes)) + "</td>" +
           "<td>" + esc(r.expiresAt || "-") + "</td>" +
@@ -1074,8 +1091,30 @@ export function renderHtmlReport(
 
   document.getElementById("export-csv-btn").addEventListener("click", () => {
     const filtered = getFilteredResults();
-    const csvEsc = (v) => (/[",\\n\\r]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
-    const header = ["alias", "email", "groups", "purpose", "plan", "used_bytes", "free_bytes", "limit_bytes", "error"];
+    const csvEsc = (v) => {
+      const raw = String(v ?? "");
+      const safe =
+        /^[=+@\\t\\r-]/.test(raw) && !/^-?\\d+(\\.\\d+)?$/.test(raw)
+          ? "'" + raw
+          : raw;
+      return /[",\\n\\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+    };
+    const header = [
+      "alias",
+      "email",
+      "groups",
+      "purpose",
+      "plan",
+      "status",
+      "used_bytes",
+      "free_bytes",
+      "limit_bytes",
+      "drive_bytes",
+      "other_bytes",
+      "trash_bytes",
+      "expires_at",
+      "error",
+    ];
     const rows = [header.join(",")];
     for (const r of filtered) {
       rows.push(
@@ -1085,9 +1124,14 @@ export function renderHtmlReport(
           (r.groups || []).join("|"),
           r.purpose || "",
           r.ok ? r.plan.displayPlan : "",
+          r.ok ? r.quota.status : "error",
           r.ok ? r.quota.usageBytes : "",
           r.ok && r.quota.freeBytes !== null ? r.quota.freeBytes : "",
           r.ok && r.quota.limitBytes !== null ? r.quota.limitBytes : "",
+          r.ok ? r.quota.usageInDriveBytes : "",
+          r.ok ? r.quota.otherUsageBytes : "",
+          r.ok ? r.quota.usageInDriveTrashBytes : "",
+          r.expiresAt || "",
           r.ok ? "" : r.error,
         ]
           .map(csvEsc)
@@ -1099,8 +1143,10 @@ export function renderHtmlReport(
     const a = document.createElement("a");
     a.href = url;
     a.download = "gdc-report.csv";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   renderAll();

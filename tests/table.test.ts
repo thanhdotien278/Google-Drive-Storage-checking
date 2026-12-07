@@ -65,6 +65,7 @@ describe("UI renderers", () => {
     const output = renderCheckTable(results, { details: true, useColor: false });
 
     expect(output).toContain("personal");
+    expect(output).not.toContain("Groups");
     expect(output).toContain("AI Pro (2 TB)");
     expect(output).toContain("Free (15 GB) ⬇ was AI Pro");
     expect(output).toContain("ERROR: invalid_grant");
@@ -94,18 +95,28 @@ describe("UI renderers", () => {
     expect(renderAccountsTable([])).toContain("gdc add");
   });
 
-  it("renders Groups column in accounts, check tables, and CSV when present", () => {
+  it("renders Groups column in accounts, check tables, and CSV when present and neutralizes formula injection", () => {
     const results = buildSampleResults().map((r, idx) =>
-      idx === 0 ? { ...r, groups: ["work", "ai-pro"] } : r
+      idx === 0
+        ? { ...r, purpose: "=CMD('calc')", groups: ["work", "ai-pro"] }
+        : idx === 2
+          ? { ...r, groups: ["backup"] }
+          : r
     );
     const checkOut = renderCheckTable(results, { useColor: false });
     expect(checkOut).toContain("Groups");
     expect(checkOut).toContain("work, ai-pro");
+    expect(checkOut).toContain("backup");
+    expect(checkOut).toContain("ERROR: invalid_grant");
 
     const csvOut = renderCsv(results);
     const csvLines = csvOut.split("\n");
+    const headerCount = csvLines[0].split(",").length;
     expect(csvLines[0].endsWith(",groups")).toBe(true);
+    expect(csvLines[1]).toContain("'=CMD('calc')");
     expect(csvLines[1].endsWith(",work|ai-pro")).toBe(true);
+    expect(csvLines[3].split(",")).toHaveLength(headerCount);
+    expect(csvLines[3].endsWith(",backup")).toBe(true);
 
     const accountsOut = renderAccountsTable(
       [
