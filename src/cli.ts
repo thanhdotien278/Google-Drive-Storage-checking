@@ -1,6 +1,16 @@
 #!/usr/bin/env node
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import { Command } from "commander";
+import { pathToFileURL } from "node:url";
+import { Command, Option } from "commander";
 import { resolveAccountPlan } from "./domain/plan-detector.js";
 import { computeQuota, formatBytes } from "./domain/quota.js";
 import { fetchDriveAbout } from "./google/drive.js";
@@ -9,16 +19,24 @@ import {
   authorizeInteractive,
   DEFAULT_BROKER_URL,
   normalizeBrokerUrl,
+  openBrowser,
   refreshAccessToken,
   refreshAccessTokenViaBroker,
   resolveAccountBrokerUrl,
   revokeToken,
 } from "./google/oauth.js";
 import {
+  isEncryptedBackup,
+  parseAndMergeBackup,
+  serializeBackup,
+} from "./storage/crypto-backup.js";
+import {
   type AccountRecord,
+  filterAccountsByGroup,
   findAccount,
   getStorePath,
   loadStore,
+  normalizeGroups,
   type OAuthConfig,
   parseGoogleClientSecretsFile,
   removeAccountFromStore,
@@ -26,6 +44,7 @@ import {
   type StoreData,
   upsertAccount,
 } from "./storage/store.js";
+import { renderHtmlReport } from "./ui/report.js";
 import {
   type AccountCheckResult,
   renderAccountsTable,
@@ -78,6 +97,104 @@ async function promptText(question: string): Promise<string> {
   } finally {
     rl.close();
   }
+}
+
+async function promptSecret(question: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      "Thiếu passphrase trong môi trường non-interactive. Hãy truyền `--passphrase <text>` hoặc biến `GDC_PASSPHRASE`."
+    );
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const stdin = process.stdin;
+    const out = process.stderr;
+    const wasRaw = Boolean(stdin.isRaw);
+    let value = "";
+    let settled = false;
+
+    out.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+
+    const cleanup = () => {
+      stdin.removeListener("data", onData);
+      stdin.removeListener("error", onError);
+      stdin.removeListener("end", onEnd);
+      if (stdin.isTTY) {
+        stdin.setRawMode(wasRaw);
+      }
+      stdin.pause();
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onError = (err: Error) => fail(err);
+    const onEnd = () => fail(new Error("Đã hủy nhập mật khẩu (EOF)."));
+
+    const onData = (chunk: string) => {
+      if (chunk.startsWith("\u001b")) {
+        return;
+      }
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") {
+          out.write("\n");
+          settled = true;
+          cleanup();
+          resolve(value);
+          return;
+        }
+        if (ch === "\u0003" || ch === "\u0004") {
+          out.write("\n");
+          fail(new Error("Đã hủy nhập mật khẩu."));
+          return;
+        }
+        if (ch === "\u007f" || ch === "\b") {
+          const chars = Array.from(value);
+          chars.pop();
+          value = chars.join("");
+          continue;
+        }
+        if (ch.charCodeAt(0) < 0x20) {
+          continue;
+        }
+        value += ch;
+      }
+    };
+
+    stdin.on("data", onData);
+    stdin.on("error", onError);
+    stdin.on("end", onEnd);
+  });
+}
+
+async function resolvePassphrase(
+  explicitPassphrase?: string,
+  promptLabel = "Nhập passphrase: ",
+  options?: { confirm?: boolean }
+): Promise<string> {
+  const candidate =
+    explicitPassphrase ?? process.env.GDC_PASSPHRASE;
+  if (candidate !== undefined && candidate !== "") {
+    return candidate;
+  }
+  const entered = await promptSecret(promptLabel);
+  if (!entered) {
+    throw new Error("Passphrase không được để trống.");
+  }
+  if (options?.confirm) {
+    const confirmed = await promptSecret("Nhập lại passphrase để xác nhận: ");
+    if (entered !== confirmed) {
+      throw new Error("Hai lần nhập passphrase không khớp.");
+    }
+  }
+  return entered;
 }
 
 function resolveActiveAuthProvider(store: StoreData): AuthProvider | undefined {
@@ -144,7 +261,7 @@ async function handleInit(opts: {
 
 async function handleAdd(
   aliasArg: string | undefined,
-  opts: { purpose?: string; plan?: string; expires?: string }
+  opts: { purpose?: string; plan?: string; expires?: string; group?: string }
 ): Promise<void> {
   const store = loadStore();
   const provider = resolveActiveAuthProvider(store);
@@ -169,12 +286,17 @@ async function handleAdd(
 
   const now = new Date().toISOString();
   const existing = findAccount(store.accounts, email);
+  const parsedGroups =
+    opts.group !== undefined
+      ? normalizeGroups(opts.group)
+      : existing?.groups;
 
   const record: AccountRecord = {
     alias,
     email,
     displayName: about.user.displayName,
     purpose: opts.purpose ?? existing?.purpose,
+    groups: parsedGroups && parsedGroups.length > 0 ? parsedGroups : undefined,
     manualPlan: opts.plan ?? existing?.manualPlan,
     expiresAt: opts.expires ?? existing?.expiresAt,
     expectedLimitBytes: quota.limitBytes ?? existing?.expectedLimitBytes,
@@ -259,6 +381,7 @@ async function checkSingleAccount(
       email: about.user.emailAddress || account.email,
       displayName: about.user.displayName ?? account.displayName,
       purpose: account.purpose,
+      groups: account.groups,
       expiresAt: account.expiresAt,
       quota,
       plan,
@@ -269,32 +392,33 @@ async function checkSingleAccount(
       alias: account.alias,
       email: account.email,
       purpose: account.purpose,
+      groups: account.groups,
       expiresAt: account.expiresAt,
       error: err instanceof Error ? err.message : String(err),
     };
   }
 }
 
-async function handleCheck(opts: {
-  account?: string;
-  details?: boolean;
-  json?: boolean;
-  csv?: boolean;
-  sort?: SortKey;
-  si?: boolean;
-}): Promise<void> {
-  const store = loadStore();
+function assertValidGroupFlag(group?: string): void {
+  if (group !== undefined && normalizeGroups(group).length === 0) {
+    throw new Error("Giá trị `--group` không hợp lệ hoặc bị trống.");
+  }
+}
+
+async function runAccountChecks(
+  store: StoreData,
+  opts: { account?: string; group?: string; sort?: SortKey }
+): Promise<{
+  results: AccountCheckResult[];
+  emptyReason?: "no_accounts" | "no_group_match";
+}> {
+  if (opts.account && opts.group !== undefined) {
+    throw new Error("Không dùng đồng thời `--account` và `--group`.");
+  }
+  assertValidGroupFlag(opts.group);
+
   if (store.accounts.length === 0) {
-    if (opts.json) {
-      console.log(renderJson([]));
-    } else if (opts.csv) {
-      console.log(renderCsv([]));
-    } else {
-      console.log(
-        "Chưa có tài khoản nào được lưu. Chạy `gdc add` để thêm tài khoản."
-      );
-    }
-    return;
+    return { results: [], emptyReason: "no_accounts" };
   }
 
   let targets = store.accounts;
@@ -304,6 +428,11 @@ async function handleCheck(opts: {
       throw new Error(`Không tìm thấy tài khoản "${opts.account}".`);
     }
     targets = [found];
+  } else if (opts.group !== undefined) {
+    targets = filterAccountsByGroup(store.accounts, opts.group);
+    if (targets.length === 0) {
+      return { results: [], emptyReason: "no_group_match" };
+    }
   }
 
   const settled = await Promise.allSettled(
@@ -318,6 +447,8 @@ async function handleCheck(opts: {
           alias: targets[idx].alias,
           email: targets[idx].email,
           purpose: targets[idx].purpose,
+          groups: targets[idx].groups,
+          expiresAt: targets[idx].expiresAt,
           error:
             item.reason instanceof Error
               ? item.reason.message
@@ -326,6 +457,35 @@ async function handleCheck(opts: {
   );
 
   sortResults(results, opts.sort);
+  return { results };
+}
+
+async function handleCheck(opts: {
+  account?: string;
+  group?: string;
+  details?: boolean;
+  json?: boolean;
+  csv?: boolean;
+  sort?: SortKey;
+  si?: boolean;
+}): Promise<void> {
+  const store = loadStore();
+  const { results, emptyReason } = await runAccountChecks(store, opts);
+
+  if (emptyReason) {
+    if (opts.json) {
+      console.log(renderJson([]));
+    } else if (opts.csv) {
+      console.log(renderCsv([], { si: opts.si }));
+    } else if (emptyReason === "no_group_match") {
+      console.log(`Không có tài khoản nào thuộc nhóm "${opts.group}".`);
+    } else {
+      console.log(
+        "Chưa có tài khoản nào được lưu. Chạy `gdc add` để thêm tài khoản."
+      );
+    }
+    return;
+  }
 
   if (opts.json) {
     console.log(renderJson(results));
@@ -342,6 +502,86 @@ async function handleCheck(opts: {
   }
 }
 
+async function handleReport(opts: {
+  out?: string;
+  account?: string;
+  group?: string;
+  sort?: SortKey;
+  si?: boolean;
+  title?: string;
+  open?: boolean;
+}): Promise<void> {
+  const store = loadStore();
+  const { results, emptyReason } = await runAccountChecks(store, opts);
+
+  if (emptyReason === "no_accounts") {
+    throw new Error(
+      "Chưa có tài khoản nào được lưu. Hãy chạy `gdc add` trước khi tạo báo cáo."
+    );
+  }
+  if (emptyReason === "no_group_match") {
+    throw new Error(`Không có tài khoản nào thuộc nhóm "${opts.group}".`);
+  }
+
+  const outPath = path.resolve(opts.out?.trim() || "gdc-report.html");
+  mkdirSync(path.dirname(outPath), { recursive: true });
+  const html = renderHtmlReport(results, {
+    title: opts.title,
+    si: opts.si,
+    groupFilter: opts.group,
+    sort: opts.sort,
+  });
+  writeFileSync(outPath, html, "utf8");
+
+  console.log(
+    `Đã xuất báo cáo HTML (${results.length} tài khoản) tại ${outPath}`
+  );
+  if (opts.open) {
+    openBrowser(pathToFileURL(outPath).href);
+  }
+  if (results.length > 0 && results.every((r) => !r.ok)) {
+    process.exitCode = 1;
+  }
+}
+
+function resolveUpdatedGroups(
+  existing: string[] | undefined,
+  opts: {
+    group?: string;
+    addGroup?: string;
+    removeGroup?: string;
+    clearGroups?: boolean;
+  }
+): string[] | undefined {
+  const touched =
+    Boolean(opts.clearGroups) ||
+    opts.group !== undefined ||
+    opts.addGroup !== undefined ||
+    opts.removeGroup !== undefined;
+  if (!touched) {
+    return existing;
+  }
+
+  let next = opts.clearGroups
+    ? []
+    : opts.group !== undefined
+      ? normalizeGroups(opts.group)
+      : normalizeGroups(existing);
+
+  if (opts.clearGroups && opts.group !== undefined) {
+    next = normalizeGroups(opts.group);
+  }
+  if (opts.addGroup !== undefined) {
+    next = normalizeGroups([...next, ...normalizeGroups(opts.addGroup)]);
+  }
+  if (opts.removeGroup !== undefined) {
+    const toRemove = new Set(normalizeGroups(opts.removeGroup));
+    next = next.filter((g) => !toRemove.has(g));
+  }
+
+  return next.length > 0 ? next : undefined;
+}
+
 function handleTag(
   aliasOrEmail: string,
   opts: {
@@ -349,6 +589,10 @@ function handleTag(
     purpose?: string;
     expires?: string;
     clearPlan?: boolean;
+    group?: string;
+    addGroup?: string;
+    removeGroup?: string;
+    clearGroups?: boolean;
   }
 ): void {
   const store = loadStore();
@@ -360,6 +604,7 @@ function handleTag(
   const updated: AccountRecord = {
     ...target,
     purpose: opts.purpose !== undefined ? opts.purpose : target.purpose,
+    groups: resolveUpdatedGroups(target.groups, opts),
     manualPlan: opts.clearPlan
       ? undefined
       : opts.plan !== undefined
@@ -373,9 +618,125 @@ function handleTag(
   console.log(`Đã cập nhật thông tin cho [${updated.alias}] (${updated.email}).`);
 }
 
-function handleList(): void {
+function handleList(opts: { group?: string }): void {
+  assertValidGroupFlag(opts.group);
   const store = loadStore();
-  console.log(renderAccountsTable(store.accounts));
+  const accounts =
+    opts.group !== undefined
+      ? filterAccountsByGroup(store.accounts, opts.group)
+      : store.accounts;
+
+  if (opts.group !== undefined && accounts.length === 0) {
+    console.log(`Không có tài khoản nào thuộc nhóm "${opts.group}".`);
+    return;
+  }
+
+  console.log(renderAccountsTable(accounts));
+}
+
+async function handleExport(opts: {
+  out?: string;
+  group?: string;
+  encrypted?: boolean;
+  passphrase?: string;
+}): Promise<void> {
+  assertValidGroupFlag(opts.group);
+  if (opts.passphrase !== undefined && !opts.encrypted) {
+    throw new Error(
+      "Cần truyền kèm cờ `--encrypted` khi sử dụng `--passphrase`."
+    );
+  }
+
+  const store = loadStore();
+  const matched =
+    opts.group !== undefined
+      ? filterAccountsByGroup(store.accounts, opts.group)
+      : store.accounts;
+
+  if (matched.length === 0) {
+    throw new Error(
+      opts.group !== undefined
+        ? `Không có tài khoản nào thuộc nhóm "${opts.group}" để export.`
+        : "Chưa có tài khoản nào để export."
+    );
+  }
+
+  let passphrase: string | undefined;
+  if (opts.encrypted) {
+    passphrase = await resolvePassphrase(
+      opts.passphrase,
+      "Nhập passphrase để mã hóa backup: ",
+      { confirm: true }
+    );
+  } else {
+    console.error(
+      "Cảnh báo: File backup không mã hóa chứa refreshToken. Khuyến nghị dùng `--encrypted`."
+    );
+  }
+
+  const serialized = serializeBackup(store, {
+    group: opts.group,
+    encrypted: opts.encrypted,
+    passphrase,
+  });
+
+  if (opts.out === "-") {
+    process.stdout.write(serialized);
+    return;
+  }
+
+  const defaultName = opts.encrypted ? "gdc-backup.enc.json" : "gdc-backup.json";
+  const outPath = path.resolve(opts.out?.trim() || defaultName);
+  const outDir = path.dirname(outPath);
+  mkdirSync(outDir, { recursive: true });
+  const tmpPath = path.join(
+    outDir,
+    `.${path.basename(outPath)}.${process.pid}.${Date.now()}.tmp`
+  );
+  writeFileSync(tmpPath, serialized, { encoding: "utf8", mode: 0o600 });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, outPath);
+  chmodSync(outPath, 0o600);
+
+  console.log(
+    `Đã export ${matched.length} tài khoản (${opts.encrypted ? "AES-256-GCM encrypted" : "plaintext"}) tới ${outPath} (quyền 0600).`
+  );
+}
+
+async function handleImport(
+  fileArg: string,
+  opts: { passphrase?: string; replace?: boolean }
+): Promise<void> {
+  const filePath = path.resolve(fileArg);
+  if (!existsSync(filePath)) {
+    throw new Error(`Không tìm thấy file backup: ${filePath}`);
+  }
+
+  const raw = readFileSync(filePath, "utf8");
+  let parsedPreview: unknown;
+  try {
+    parsedPreview = JSON.parse(raw);
+  } catch {
+    throw new Error("File backup không phải JSON hợp lệ.");
+  }
+
+  const passphrase = isEncryptedBackup(parsedPreview)
+    ? await resolvePassphrase(opts.passphrase, "Nhập passphrase để giải mã backup: ")
+    : opts.passphrase;
+
+  const currentStore = loadStore();
+  const result = parseAndMergeBackup(raw, currentStore, {
+    passphrase,
+    replace: opts.replace,
+  });
+
+  saveStore(result.store);
+  const modeLabel = opts.replace
+    ? `ghi đè (${result.importedCount} tài khoản)`
+    : `gộp ${result.importedCount} tài khoản (thêm ${result.addedCount}, cập nhật ${result.updatedCount})`;
+  console.log(
+    `Đã import thành công từ ${filePath}${result.wasEncrypted ? " [đã giải mã]" : ""}: ${modeLabel}. Tổng hiện có ${result.store.accounts.length} tài khoản.`
+  );
 }
 
 async function handleRemove(
@@ -427,6 +788,7 @@ program
   .command("add [alias]")
   .description("Đăng nhập OAuth 1 lần và thêm tài khoản Google vào danh sách")
   .option("--purpose <text>", "Mục đích sử dụng (vd: Cá nhân, Công việc)")
+  .option("-g, --group <groups>", "Gắn nhóm phân loại, cách nhau bởi dấu phẩy (vd: work,ai-pro)")
   .option("--plan <text>", "Nhãn gói cước (vd: AI Pro, AI Plus, AI Ultra)")
   .option("--expires <YYYY-MM-DD>", "Ngày hết hạn / gia hạn gói")
   .action(handleAdd);
@@ -435,18 +797,49 @@ program
   .command("check", { isDefault: true })
   .description("Kiểm tra song song dung lượng tất cả tài khoản")
   .option("-a, --account <alias>", "Chỉ kiểm tra 1 tài khoản theo alias/email")
+  .option("-g, --group <groups>", "Lọc tài khoản theo nhóm (vd: work,backup)")
   .option("-d, --details", "Hiển thị thêm Drive / Gmail+Photos / Trash")
   .option("--json", "Xuất kết quả dạng JSON")
   .option("--csv", "Xuất kết quả dạng CSV")
-  .option("--sort <key>", "Sắp xếp theo: free | used | percent | alias")
+  .addOption(
+    new Option("--sort <key>", "Sắp xếp theo: free | used | percent | alias").choices([
+      "free",
+      "used",
+      "percent",
+      "alias",
+    ])
+  )
   .option("--si", "Hiển thị theo hệ thập phân SI (1000) thay vì 1024")
   .action(handleCheck);
 
 program
+  .command("report")
+  .description("Xuất báo cáo HTML tự chứa kèm biểu đồ tương tác và lọc theo nhóm")
+  .option("-o, --out <path>", "Đường dẫn file HTML đầu ra", "gdc-report.html")
+  .option("-a, --account <alias>", "Chỉ báo cáo 1 tài khoản theo alias/email")
+  .option("-g, --group <groups>", "Lọc tài khoản theo nhóm")
+  .addOption(
+    new Option("--sort <key>", "Sắp xếp theo: free | used | percent | alias").choices([
+      "free",
+      "used",
+      "percent",
+      "alias",
+    ])
+  )
+  .option("--si", "Hiển thị theo hệ thập phân SI (1000) thay vì 1024")
+  .option("--title <text>", "Tiêu đề báo cáo HTML")
+  .option("--open", "Mở báo cáo trên trình duyệt sau khi xuất")
+  .action(handleReport);
+
+program
   .command("tag <alias>")
-  .description("Cập nhật nhãn gói, mục đích sử dụng hoặc ngày hết hạn")
+  .description("Cập nhật nhãn gói, mục đích sử dụng, nhóm hoặc ngày hết hạn")
   .option("--plan <text>", "Nhãn gói cước")
   .option("--purpose <text>", "Mục đích sử dụng")
+  .option("-g, --group <groups>", "Ghi đè danh sách nhóm (vd: work,ai-pro)")
+  .option("--add-group <groups>", "Thêm nhóm vào tài khoản")
+  .option("--remove-group <groups>", "Xóa bớt nhóm khỏi tài khoản")
+  .option("--clear-groups", "Xóa toàn bộ nhóm của tài khoản")
   .option("--expires <YYYY-MM-DD>", "Ngày hết hạn / gia hạn")
   .option("--clear-plan", "Xóa nhãn gói thủ công để quay về tự động suy luận")
   .action(handleTag);
@@ -454,7 +847,24 @@ program
 program
   .command("list")
   .description("Liệt kê các tài khoản đã lưu (offline)")
+  .option("-g, --group <groups>", "Lọc danh sách theo nhóm")
   .action(handleList);
+
+program
+  .command("export")
+  .description("Sao lưu cấu hình và tài khoản ra file JSON hoặc file mã hóa AES-256-GCM")
+  .option("-o, --out <path>", "Đường dẫn file backup (dùng `-` để in ra stdout)")
+  .option("-g, --group <groups>", "Chỉ export các tài khoản thuộc nhóm chỉ định")
+  .option("--encrypted", "Mã hóa file backup bằng AES-256-GCM + scrypt")
+  .option("--passphrase <text>", "Passphrase mã hóa (hoặc dùng biến GDC_PASSPHRASE)")
+  .action(handleExport);
+
+program
+  .command("import <file>")
+  .description("Khôi phục hoặc gộp tài khoản từ file backup (hỗ trợ file đã mã hóa)")
+  .option("--passphrase <text>", "Passphrase giải mã (hoặc dùng biến GDC_PASSPHRASE)")
+  .option("--replace", "Ghi đè toàn bộ danh sách hiện có thay vì gộp theo email")
+  .action(handleImport);
 
 program
   .command("remove <alias>")

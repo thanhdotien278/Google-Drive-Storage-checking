@@ -8,6 +8,7 @@ export interface AccountCheckSuccess {
   email: string;
   displayName?: string;
   purpose?: string;
+  groups?: string[];
   expiresAt?: string;
   quota: QuotaMetrics;
   plan: ResolvedPlan;
@@ -18,6 +19,7 @@ export interface AccountCheckFailure {
   alias: string;
   email: string;
   purpose?: string;
+  groups?: string[];
   expiresAt?: string;
   error: string;
 }
@@ -142,10 +144,13 @@ export function renderCheckTable(
     return "Chưa có tài khoản nào được cấu hình. Hãy chạy `gdc add` để thêm tài khoản.";
   }
 
+  const showGroups = results.some((r) => Boolean(r.groups?.length));
+
   const columns: ColumnDef[] = [
     { header: "Alias" },
     { header: "Email" },
     { header: "Purpose" },
+    ...(showGroups ? [{ header: "Groups" }] : []),
     { header: "Plan / Status" },
     { header: "Used", align: "right" },
     { header: "Free", align: "right" },
@@ -162,11 +167,13 @@ export function renderCheckTable(
   }
 
   const rows: string[][] = results.map((res) => {
+    const groupsCell = res.groups?.length ? res.groups.join(", ") : "-";
     if (!res.ok) {
       const base = [
         res.alias,
         res.email,
         res.purpose ?? "-",
+        ...(showGroups ? [groupsCell] : []),
         colorize(`ERROR: ${res.error}`, "31", useColor),
         "-",
         "-",
@@ -183,6 +190,7 @@ export function renderCheckTable(
       res.alias,
       res.email,
       res.purpose ?? "-",
+      ...(showGroups ? [groupsCell] : []),
       formatPlanCell(res, useColor),
       formatBytes(res.quota.usageBytes, { si }),
       formatBytes(res.quota.freeBytes, { si }),
@@ -238,6 +246,7 @@ export function renderAccountsTable(
     { header: "Alias" },
     { header: "Email" },
     { header: "Purpose" },
+    { header: "Groups" },
     { header: "Plan Tag" },
     { header: "Expires" },
   ];
@@ -246,6 +255,7 @@ export function renderAccountsTable(
     acc.alias,
     acc.email,
     acc.purpose ?? "-",
+    acc.groups?.length ? acc.groups.join(", ") : "-",
     acc.manualPlan ?? "(auto)",
     acc.expiresAt ?? "-",
   ]);
@@ -254,10 +264,14 @@ export function renderAccountsTable(
 }
 
 function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const safe =
+    /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value)
+      ? `'${value}`
+      : value;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 export function renderCsv(
@@ -282,11 +296,13 @@ export function renderCsv(
     "other_bytes",
     "trash_bytes",
     "error",
+    "groups",
   ];
 
   const lines = [headers.join(",")];
 
   for (const res of results) {
+    const groupsCell = res.groups?.join("|") ?? "";
     if (!res.ok) {
       lines.push(
         [
@@ -306,6 +322,7 @@ export function renderCsv(
           "",
           "",
           res.error,
+          groupsCell,
         ]
           .map(escapeCsvCell)
           .join(",")
@@ -333,6 +350,7 @@ export function renderCsv(
         String(res.quota.otherUsageBytes),
         String(res.quota.usageInDriveTrashBytes),
         "",
+        groupsCell,
       ]
         .map(escapeCsvCell)
         .join(",")

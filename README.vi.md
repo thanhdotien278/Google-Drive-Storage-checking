@@ -19,10 +19,9 @@ Công cụ CLI mã nguồn mở giúp kiểm tra song song dung lượng đã d�
 - **Zero-Config OAuth (Đăng nhập 1 lần):** Kết nối mặc định qua Shared OAuth Broker phi trạng thái tại [`https://gdc.3tsmart.com`](https://gdc.3tsmart.com) với chuẩn OAuth 2.0 Loopback (`127.0.0.1`) + PKCE (`S256`). Không cần tự tạo Google Cloud Project.
 - **Nhận diện gói & cảnh báo tụt gói (`Downgrade Alerts`):** Tự động suy luận các mốc gói từ `15 GB` đến `30 TB` và `Unlimited`, kết hợp nhãn tùy chỉnh `--plan`, đồng thời cảnh báo `⬇ was ...` hoặc `⬆ was ...` khi dung lượng thực tế thay đổi.
 - **Chi tiết theo dịch vụ & ngưỡng cảnh báo:** Thanh tiến trình phân màu tự động cảnh báo ở mức `80%` (⚠) và `95%` (❗). Thêm `--details` (`-d`) để tách riêng dung lượng **Drive**, **Gmail+Photos** và **Trash**.
-- **Sắp xếp, lọc & đơn vị SI:** Sắp xếp theo `free`, `used`, `percent` hoặc `alias`; kiểm tra riêng 1 tài khoản qua `-a/--account`; chuyển hệ thập phân `1000` với `--si`; hoặc tắt màu ANSI bằng `NO_COLOR`.
-- **Xuất JSON & CSV cho script:** Xuất payload `--json` có cấu trúc (đầy đủ bytes, phần trăm, cờ đổi gói) hoặc `--csv` chuẩn RFC để tích hợp cron job, shell script hay Google Sheets.
-- **Gắn nhãn & danh sách offline:** Ghi chú `--purpose`, `--plan`, ngày gia hạn `--expires`; xem danh sách ngoại tuyến bằng `gdc list`; xóa và thu hồi token gọn gàng qua `gdc remove`.
-- **Di chuyển máy dễ dàng, Self-Host & BYO:** Chỉ cần sao chép file `~/.config/gdc/store.json` (`0600`) khi đổi máy mà không cần đăng nhập lại, hoặc chuyển sang Cloudflare Worker tự host (`gdc init --broker`) hay OAuth Client cá nhân (`gdc init --file`).
+- **Sắp xếp, lọc, phân nhóm & đơn vị SI:** Sắp xếp theo `free`, `used`, `percent` hoặc `alias`; kiểm tra riêng 1 tài khoản qua `-a/--account` hay lọc theo nhóm `--group`; chuyển hệ thập phân `1000` với `--si`; hoặc tắt màu ANSI bằng `NO_COLOR`.
+- **Báo cáo HTML biểu đồ (`gdc report`):** Xuất 1 file HTML tự chứa chạy offline gồm biểu đồ tròn phân bổ dịch vụ, biểu đồ thanh xếp chồng từng tài khoản, lọc theo nhóm, chế độ Sáng/Tối và xuất CSV/In PDF.
+- **Sao lưu mã hóa AES-256-GCM (`gdc export --encrypted` / `gdc import`):** Xuất bản sao lưu mã hóa bằng passphrase (`scrypt` + `aes-256-gcm`) để chuyển máy an toàn và gộp tài khoản không mất dữ liệu cũ.
 
 ---
 
@@ -50,10 +49,13 @@ Công cụ CLI mã nguồn mở giúp kiểm tra song song dung lượng đã d�
 
 | Lệnh | Cờ chính | Chức năng |
 | :--- | :--- | :--- |
-| `gdc` / `gdc check` | `-a` `-d` `--sort` `--si` `--json` `--csv` | Kiểm tra song song tất cả tài khoản đã lưu, hiển thị thanh phần trăm màu, cảnh báo và tổng dung lượng. |
-| `gdc add [alias]` | `--purpose` `--plan` `--expires` | Mở trình duyệt xác thực OAuth 1 lần (`127.0.0.1` + PKCE) và lưu refresh token tại máy. |
-| `gdc tag <alias>` | `--plan` `--purpose` `--expires` `--clear-plan` | Cập nhật nhãn gói, mục đích sử dụng, ngày gia hạn hoặc xóa nhãn để quay về tự động suy luận. |
-| `gdc list` | — | Liệt kê alias, email, mục đích, nhãn gói và ngày hết hạn hoàn toàn offline. |
+| `gdc` / `gdc check` | `-a` `-g` `-d` `--sort` `--si` `--json` `--csv` | Kiểm tra song song tất cả (hoặc theo `--group`) tài khoản đã lưu, hiển thị thanh phần trăm màu, cảnh báo và tổng dung lượng. |
+| `gdc report` | `-o` `-a` `-g` `--sort` `--si` `--title` `--open` | Xuất báo cáo HTML tự chứa có biểu đồ SVG tương tác, lọc nhóm và chuyển chế độ Sáng/Tối. |
+| `gdc add [alias]` | `--purpose` `-g/--group` `--plan` `--expires` | Mở trình duyệt xác thực OAuth 1 lần (`127.0.0.1` + PKCE) và lưu refresh token tại máy. |
+| `gdc tag <alias>` | `--plan` `--purpose` `-g` `--add-group` `--remove-group` `--expires` | Cập nhật nhãn gói, mục đích sử dụng, nhóm hoặc ngày gia hạn. |
+| `gdc list` | `-g/--group` | Liệt kê alias, email, mục đích, nhóm, nhãn gói và ngày hết hạn hoàn toàn offline. |
+| `gdc export` | `-o` `-g` `--encrypted` `--passphrase` | Xuất sao lưu JSON hoặc file mã hóa AES-256-GCM (`0600`). |
+| `gdc import <file>` | `--passphrase` `--replace` | Khôi phục hoặc gộp tài khoản từ file backup (hỗ trợ giải mã tự động). |
 | `gdc remove <alias>` | `--no-revoke` | Xóa tài khoản khỏi máy và mặc định thu hồi refresh token phía Google. |
 | `gdc init` | `-b/--broker` `-f/--file` `--client-id` `--client-secret` | Tùy chọn: trỏ tới Cloudflare Worker broker tự host hoặc nạp OAuth Client cá nhân (BYO). |
 
