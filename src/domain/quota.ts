@@ -24,10 +24,6 @@ function parseBytes(value?: string): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-/**
- * Compute normalized storage metrics from Google Drive API v3 storageQuota fields.
- * Note: Drive API's `usageInDrive` already includes `usageInDriveTrash`.
- */
 export function computeQuota(raw: RawStorageQuota): QuotaMetrics {
   const usageBytes = parseBytes(raw.usage);
   const usageInDriveBytes = parseBytes(raw.usageInDrive);
@@ -67,11 +63,6 @@ export function computeQuota(raw: RawStorageQuota): QuotaMetrics {
 
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 
-/**
- * Format byte count into human-readable storage string.
- * Google Drive API reports capacities in binary multiples (e.g. 15 * 1024^3 = 16106127360 for "15 GB"),
- * so base 1024 is used by default to match Google One's displayed tier numbers.
- */
 export function formatBytes(
   bytes: number | null,
   options?: { si?: boolean }

@@ -33,9 +33,6 @@ export interface AccountRecord {
   updatedAt: string;
 }
 
-/**
- * Normalize a comma-separated group string or array into unique lowercase tags.
- */
 export function normalizeGroups(input?: string | string[]): string[] {
   if (!input) return [];
   const rawList = Array.isArray(input) ? input : input.split(",");
@@ -51,9 +48,6 @@ export function normalizeGroups(input?: string | string[]): string[] {
   return normalized;
 }
 
-/**
- * Filter accounts matching any group in the comma-separated filter (OR logic).
- */
 export function filterAccountsByGroup(
   accounts: AccountRecord[],
   groupFilter?: string
@@ -134,9 +128,6 @@ export function loadStore(): StoreData {
   };
 }
 
-/**
- * Persist store atomically with strict owner-only directory (0700) and file (0600) permissions.
- */
 export function saveStore(data: StoreData): void {
   const configDir = getConfigDir();
   const storePath = getStorePath();
@@ -205,9 +196,6 @@ export function removeAccountFromStore(
   };
 }
 
-/**
- * Parse downloaded Google Cloud OAuth client secrets JSON (supports `installed` or `web` format).
- */
 export function parseGoogleClientSecretsFile(filePath: string): OAuthConfig {
   const resolved = path.resolve(filePath);
   if (!existsSync(resolved)) {

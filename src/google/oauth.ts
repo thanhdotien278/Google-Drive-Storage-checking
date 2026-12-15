@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import type { OAuthConfig } from "../storage/store.js";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-// Set deployed Cloudflare Worker URL here when publishing a shared broker.
 export const DEFAULT_BROKER_URL = "https://gdc.3tsmart.com";
 const LEGACY_BROKER_URL = "https://gds.3tsmart.com";
 
@@ -81,11 +80,9 @@ export function openBrowser(url: string): void {
       stdio: "ignore",
     });
     child.on("error", () => {
-      // Ignore launch errors; caller prints the URL as fallback
     });
     child.unref();
   } catch {
-    // Caller prints the URL so user can open manually
   }
 }
 

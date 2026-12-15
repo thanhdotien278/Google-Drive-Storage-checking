@@ -22,9 +22,6 @@ export interface ResolvedPlan {
   change: PlanChange;
 }
 
-/**
- * Infer Google One / Google AI plan tier from storageQuota.limit bytes within ±5% tolerance.
- */
 export function inferPlanFromLimit(limitBytes: number | null): string {
   if (limitBytes === null || limitBytes <= 0) {
     return "Unlimited / Workspace";
@@ -44,9 +41,6 @@ function hasCapacityUnit(text: string): boolean {
   return /\b\d+(\.\d+)?\s*(GB|TB|MB|PB)\b/i.test(text);
 }
 
-/**
- * Combine inferred plan from live quota with user-tagged metadata and detect tier upgrades/downgrades.
- */
 export function resolveAccountPlan(
   limitBytes: number | null,
   meta: { manualPlan?: string; expectedLimitBytes?: number } = {}

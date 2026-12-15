@@ -26,7 +26,6 @@ export interface AccountCheckFailure {
 
 export type AccountCheckResult = AccountCheckSuccess | AccountCheckFailure;
 
-// eslint-disable-next-line no-control-regex
 const ANSI_REGEX = /\x1B\[[0-9;]*m/g;
 
 export function stripAnsi(text: string): string {

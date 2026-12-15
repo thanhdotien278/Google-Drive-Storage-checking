@@ -336,7 +336,6 @@ function sortResults(results: AccountCheckResult[], sortBy?: SortKey): void {
     if (sortBy === "percent") {
       return (b.quota.usagePercent ?? -1) - (a.quota.usagePercent ?? -1);
     }
-    // sortBy === "free": Unlimited (null) sorted first (Infinity)
     const aFree = a.quota.freeBytes ?? Number.POSITIVE_INFINITY;
     const bFree = b.quota.freeBytes ?? Number.POSITIVE_INFINITY;
     return bFree - aFree;

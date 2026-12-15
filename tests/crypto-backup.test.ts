@@ -82,12 +82,10 @@ describe("encrypted backup & import", () => {
       /Giải mã thất bại/
     );
 
-    // Tampered AAD metadata (accountCount changed)
     expect(() =>
       decryptBackup({ ...envelope, accountCount: 99 }, "my-secret")
     ).toThrow(/Giải mã thất bại/);
 
-    // Truncated authTag (<16 bytes)
     expect(() =>
       decryptBackup(
         { ...envelope, authTag: Buffer.alloc(8).toString("base64") },
@@ -95,7 +93,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Envelope mã hóa không hợp lệ/);
 
-    // Wrong IV length
     expect(() =>
       decryptBackup(
         { ...envelope, iv: Buffer.alloc(8).toString("base64") },
@@ -103,7 +100,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Envelope mã hóa không hợp lệ/);
 
-    // Unsafe kdfParams (CPU DoS / wrong keyLen)
     expect(() =>
       decryptBackup(
         {
@@ -114,7 +110,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Tham số KDF/);
 
-    // Unsupported version / kdf
     const wrongVersion = { ...envelope, version: 2 } as unknown as EncryptedBackupEnvelope;
     expect(isEncryptedBackup(wrongVersion)).toBe(false);
     expect(() => decryptBackup(wrongVersion, "my-secret")).toThrow(/không được hỗ trợ/);
@@ -161,7 +156,6 @@ describe("encrypted backup & import", () => {
     expect(merged.store.accounts[1].alias).toBe("work-main-2");
     expect(merged.store.accounts[1].refreshToken).toBe("1//super-secret-token-work");
 
-    // Same alias conflict on new email
     const conflictDest: StoreData = {
       version: 1,
       accounts: [
@@ -183,7 +177,6 @@ describe("encrypted backup & import", () => {
       "work-main-2",
     ]);
 
-    // Replace clears stale BYO oauth when importing broker backup
     const replaced = parseAndMergeBackup(workOnlyEncrypted, destinationStore, {
       passphrase: "pass",
       replace: true,
@@ -204,7 +197,6 @@ describe("encrypted backup & import", () => {
     expect(imported.wasEncrypted).toBe(false);
     expect(imported.addedCount).toBe(2);
 
-    // Replace deduplicates duplicate emails/aliases within a single backup
     const dupBackup = JSON.stringify({
       accounts: [
         { alias: "dup", email: "a@gmail.com", refreshToken: "1//first" },

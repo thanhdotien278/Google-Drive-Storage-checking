@@ -49,9 +49,6 @@ function logError(event: string, route: string, status: number, message: string)
   console.error(JSON.stringify({ event, route, status, message }));
 }
 
-/**
- * Allow only explicit IPv4 loopback `/oauth2callback` URIs with an explicit port.
- */
 export function isAllowedLoopbackRedirectUri(uri: string): boolean {
   let parsed: URL;
   try {
@@ -205,10 +202,6 @@ function normalizeUpstreamErrorStatus(status: number): number {
   return status >= 400 && status <= 599 ? status : 502;
 }
 
-/**
- * Stateless OAuth Broker handler holding only GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.
- * Never persists or logs authorization codes, PKCE verifiers, or user tokens.
- */
 export async function handleBrokerRequest(
   request: Request,
   env: BrokerEnv,
@@ -366,7 +359,6 @@ export async function handleBrokerRequest(
     );
   }
 
-  // POST /oauth/refresh
   const { refreshToken } = parsed.body;
   if (!isNonEmptyString(refreshToken, 1, 2048)) {
     logInfo("invalid_refresh_request", route, 400);

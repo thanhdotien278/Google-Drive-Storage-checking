@@ -85,12 +85,10 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
   it("updates groups via `gdc tag` without clobbering on --purpose and handles --clear-groups + --add-group", () => {
     const env = { GDC_CONFIG_DIR: tmpDir };
 
-    // Updating only --purpose preserves groups
     let res = runCli(["tag", "alpha", "--purpose", "Primary"], env);
     expect(res.status).toBe(0);
     expect(runCli(["list", "-g", "work"], env).stdout).toContain("alpha");
 
-    // --add-group and --remove-group
     res = runCli(["tag", "alpha", "--add-group", "AI-Pro,work"], env);
     expect(res.status).toBe(0);
     expect(runCli(["list", "-g", "ai-pro"], env).stdout).toContain("alpha");
@@ -101,7 +99,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
       'Không có tài khoản nào thuộc nhóm "work"'
     );
 
-    // --clear-groups combined with --add-group keeps newly added group
     res = runCli(
       ["tag", "alpha", "--clear-groups", "--add-group", "team"],
       env
@@ -143,7 +140,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const srcEnv = { GDC_CONFIG_DIR: tmpDir };
     const encFile = path.join(tmpDir, "work.enc.json");
 
-    // Rejects --passphrase without --encrypted
     const noEncFlag = runCli(
       ["export", "--passphrase", "secret", "-o", encFile],
       srcEnv
@@ -151,12 +147,10 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     expect(noEncFlag.status).toBe(1);
     expect(noEncFlag.stderr).toContain("--encrypted");
 
-    // Rejects non-TTY without passphrase
     const noPass = runCli(["export", "--encrypted", "-o", encFile], srcEnv);
     expect(noPass.status).toBe(1);
     expect(noPass.stderr).toContain("non-interactive");
 
-    // Encrypted export to file creates 0600 file
     const expRes = runCli(
       ["export", "--encrypted", "-g", "work", "-o", encFile],
       { ...srcEnv, GDC_PASSPHRASE: "cli-pass-2026" }
@@ -165,7 +159,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     expect(statSync(encFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(encFile, "utf8")).not.toContain("1//alpha-token");
 
-    // Export to stdout (`-o -`) produces clean JSON on stdout
     const stdoutRes = runCli(
       ["export", "--encrypted", "-o", "-"],
       { ...srcEnv, GDC_PASSPHRASE: "cli-pass-2026" }
@@ -174,7 +167,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const parsedStdout = JSON.parse(stdoutRes.stdout) as { encrypted: boolean };
     expect(parsedStdout.encrypted).toBe(true);
 
-    // Import into clean config dir via GDC_PASSPHRASE
     const dstEnv = { GDC_CONFIG_DIR: restoreDir, GDC_PASSPHRASE: "cli-pass-2026" };
     const impRes = runCli(["import", encFile], dstEnv);
     expect(impRes.status).toBe(0);

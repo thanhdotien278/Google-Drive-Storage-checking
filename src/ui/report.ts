@@ -26,9 +26,6 @@ function safeJsonForScript(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
-/**
- * Render a self-contained, offline interactive HTML storage report with SVG charts.
- */
 export function renderHtmlReport(
   results: AccountCheckResult[],
   options?: HtmlReportOptions

@@ -131,9 +131,6 @@ function deriveKey(
   });
 }
 
-/**
- * Encrypt a backup payload with scrypt + AES-256-GCM (with envelope AAD).
- */
 export function encryptBackup(
   payload: BackupPayload,
   passphrase: string
@@ -173,9 +170,6 @@ export function encryptBackup(
   };
 }
 
-/**
- * Decrypt an AES-256-GCM encrypted backup envelope using the user's passphrase.
- */
 export function decryptBackup(
   envelope: EncryptedBackupEnvelope,
   passphrase: string
@@ -417,9 +411,6 @@ function resolveMergedAuthConfig(
   };
 }
 
-/**
- * Parse raw JSON (encrypted backup, plaintext backup, or raw store.json) and merge/replace into store.
- */
 export function parseAndMergeBackup(
   raw: string,
   currentStore: StoreData,
