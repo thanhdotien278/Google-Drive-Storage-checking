@@ -72,7 +72,7 @@ export function openBrowser(url: string): void {
     platform === "darwin"
       ? { bin: "open", args: [url] }
       : platform === "win32"
-        ? { bin: "cmd", args: ["/c", "start", "", url] }
+        ? { bin: "rundll32", args: ["url.dll,FileProtocolHandler", url] }
         : { bin: "xdg-open", args: [url] };
 
   try {

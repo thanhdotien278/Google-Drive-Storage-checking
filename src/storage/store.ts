@@ -23,6 +23,7 @@ export interface AccountRecord {
   email: string;
   displayName?: string;
   purpose?: string;
+  groups?: string[];
   manualPlan?: string;
   expiresAt?: string;
   expectedLimitBytes?: number;
@@ -30,6 +31,41 @@ export interface AccountRecord {
   refreshToken: string;
   addedAt: string;
   updatedAt: string;
+}
+
+/**
+ * Normalize a comma-separated group string or array into unique lowercase tags.
+ */
+export function normalizeGroups(input?: string | string[]): string[] {
+  if (!input) return [];
+  const rawList = Array.isArray(input) ? input : input.split(",");
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+
+  for (const item of rawList) {
+    const cleaned = item.trim().toLowerCase();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    normalized.push(cleaned);
+  }
+  return normalized;
+}
+
+/**
+ * Filter accounts matching any group in the comma-separated filter (OR logic).
+ */
+export function filterAccountsByGroup(
+  accounts: AccountRecord[],
+  groupFilter?: string
+): AccountRecord[] {
+  if (groupFilter === undefined) return accounts;
+  const targets = normalizeGroups(groupFilter);
+  if (targets.length === 0) return [];
+
+  return accounts.filter((acc) => {
+    const accGroups = normalizeGroups(acc.groups);
+    return accGroups.some((g) => targets.includes(g));
+  });
 }
 
 export interface StoreData {
