@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -102,7 +103,7 @@ async function promptText(question: string): Promise<string> {
 async function promptSecret(question: string): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new Error(
-      "Thiếu passphrase trong môi trường non-interactive. Hãy truyền `--passphrase <text>` hoặc biến `GDC_PASSPHRASE`."
+      "Thiếu passphrase trong môi trường non-interactive. Hãy truyền `--passphrase-file <path>`, biến `GDC_PASSPHRASE` hoặc `--passphrase <text>`."
     );
   }
 
@@ -174,16 +175,43 @@ async function promptSecret(question: string): Promise<string> {
   });
 }
 
+function readPassphraseFile(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  if (!existsSync(resolved)) {
+    throw new Error(`Không tìm thấy file passphrase: ${resolved}`);
+  }
+  const value = readFileSync(resolved, "utf8").replace(/\r?\n$/, "");
+  if (!value) {
+    throw new Error(`File passphrase bị trống: ${resolved}`);
+  }
+  return value;
+}
+
 async function resolvePassphrase(
   explicitPassphrase?: string,
   promptLabel = "Nhập passphrase: ",
-  options?: { confirm?: boolean }
+  options?: { confirm?: boolean; passphraseFile?: string }
 ): Promise<string> {
-  const candidate =
-    explicitPassphrase ?? process.env.GDC_PASSPHRASE;
-  if (candidate !== undefined && candidate !== "") {
-    return candidate;
+  if (explicitPassphrase !== undefined && options?.passphraseFile !== undefined) {
+    throw new Error("Không dùng đồng thời `--passphrase` và `--passphrase-file`.");
   }
+
+  if (options?.passphraseFile !== undefined) {
+    return readPassphraseFile(options.passphraseFile);
+  }
+
+  if (explicitPassphrase !== undefined && explicitPassphrase !== "") {
+    console.error(
+      "Cảnh báo: Truyền --passphrase trực tiếp qua dòng lệnh có thể lộ mật khẩu trong shell history/process list. Khuyến nghị dùng --passphrase-file, GDC_PASSPHRASE hoặc nhập tương tác."
+    );
+    return explicitPassphrase;
+  }
+
+  const envPassphrase = process.env.GDC_PASSPHRASE;
+  if (envPassphrase !== undefined && envPassphrase !== "") {
+    return envPassphrase;
+  }
+
   const entered = await promptSecret(promptLabel);
   if (!entered) {
     throw new Error("Passphrase không được để trống.");
@@ -235,6 +263,9 @@ async function handleInit(opts: {
   if (opts.file) {
     oauth = parseGoogleClientSecretsFile(opts.file);
   } else if (opts.clientId && opts.clientSecret) {
+    console.error(
+      "Cảnh báo: Truyền --client-secret qua dòng lệnh có thể lộ secret trong shell history/process list. Khuyến nghị dùng `--file` hoặc nhập tương tác."
+    );
     oauth = {
       clientId: opts.clientId.trim(),
       clientSecret: opts.clientSecret.trim(),
@@ -247,7 +278,11 @@ async function handleInit(opts: {
       oauth = parseGoogleClientSecretsFile(filePath);
     } else {
       const clientId = await promptText("Google OAuth Client ID: ");
-      const clientSecret = await promptText("Google OAuth Client Secret: ");
+      const clientSecret = (
+        process.stdin.isTTY
+          ? await promptSecret("Google OAuth Client Secret: ")
+          : await promptText("Google OAuth Client Secret: ")
+      ).trim();
       if (!clientId || !clientSecret) {
         throw new Error("Client ID và Client Secret không được để trống.");
       }
@@ -523,14 +558,22 @@ async function handleReport(opts: {
   }
 
   const outPath = path.resolve(opts.out?.trim() || "gdc-report.html");
-  mkdirSync(path.dirname(outPath), { recursive: true });
+  const outDir = path.dirname(outPath);
+  mkdirSync(outDir, { recursive: true });
   const html = renderHtmlReport(results, {
     title: opts.title,
     si: opts.si,
     groupFilter: opts.group,
     sort: opts.sort,
   });
-  writeFileSync(outPath, html, "utf8");
+  const tmpPath = path.join(
+    outDir,
+    `.${path.basename(outPath)}.${process.pid}.${randomBytes(12).toString("hex")}.tmp`
+  );
+  writeFileSync(tmpPath, html, { encoding: "utf8", mode: 0o600, flag: "wx" });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, outPath);
+  chmodSync(outPath, 0o600);
 
   console.log(
     `Đã xuất báo cáo HTML (${results.length} tài khoản) tại ${outPath}`
@@ -638,11 +681,15 @@ async function handleExport(opts: {
   group?: string;
   encrypted?: boolean;
   passphrase?: string;
+  passphraseFile?: string;
 }): Promise<void> {
   assertValidGroupFlag(opts.group);
-  if (opts.passphrase !== undefined && !opts.encrypted) {
+  if (
+    (opts.passphrase !== undefined || opts.passphraseFile !== undefined) &&
+    !opts.encrypted
+  ) {
     throw new Error(
-      "Cần truyền kèm cờ `--encrypted` khi sử dụng `--passphrase`."
+      "Cần truyền kèm cờ `--encrypted` khi sử dụng `--passphrase` hoặc `--passphrase-file`."
     );
   }
 
@@ -665,8 +712,13 @@ async function handleExport(opts: {
     passphrase = await resolvePassphrase(
       opts.passphrase,
       "Nhập passphrase để mã hóa backup: ",
-      { confirm: true }
+      { confirm: true, passphraseFile: opts.passphraseFile }
     );
+    if (passphrase.length < 12) {
+      console.error(
+        "Cảnh báo: Passphrase ngắn hơn 12 ký tự có thể dễ bị brute-force offline."
+      );
+    }
   } else {
     console.error(
       "Cảnh báo: File backup không mã hóa chứa refreshToken. Khuyến nghị dùng `--encrypted`."
@@ -690,21 +742,31 @@ async function handleExport(opts: {
   mkdirSync(outDir, { recursive: true });
   const tmpPath = path.join(
     outDir,
-    `.${path.basename(outPath)}.${process.pid}.${Date.now()}.tmp`
+    `.${path.basename(outPath)}.${process.pid}.${randomBytes(12).toString("hex")}.tmp`
   );
-  writeFileSync(tmpPath, serialized, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(tmpPath, serialized, {
+    encoding: "utf8",
+    mode: 0o600,
+    flag: "wx",
+  });
   chmodSync(tmpPath, 0o600);
   renameSync(tmpPath, outPath);
   chmodSync(outPath, 0o600);
 
+  const permNote = process.platform === "win32" ? "" : " (quyền 0600)";
   console.log(
-    `Đã export ${matched.length} tài khoản (${opts.encrypted ? "AES-256-GCM encrypted" : "plaintext"}) tới ${outPath} (quyền 0600).`
+    `Đã export ${matched.length} tài khoản (${opts.encrypted ? "AES-256-GCM encrypted" : "plaintext"}) tới ${outPath}${permNote}.`
   );
 }
 
 async function handleImport(
   fileArg: string,
-  opts: { passphrase?: string; replace?: boolean }
+  opts: {
+    passphrase?: string;
+    passphraseFile?: string;
+    replace?: boolean;
+    overwriteAuth?: boolean;
+  }
 ): Promise<void> {
   const filePath = path.resolve(fileArg);
   if (!existsSync(filePath)) {
@@ -720,16 +782,43 @@ async function handleImport(
   }
 
   const passphrase = isEncryptedBackup(parsedPreview)
-    ? await resolvePassphrase(opts.passphrase, "Nhập passphrase để giải mã backup: ")
+    ? await resolvePassphrase(opts.passphrase, "Nhập passphrase để giải mã backup: ", {
+        passphraseFile: opts.passphraseFile,
+      })
     : opts.passphrase;
 
   const currentStore = loadStore();
   const result = parseAndMergeBackup(raw, currentStore, {
     passphrase,
     replace: opts.replace,
+    overwriteAuth: opts.overwriteAuth,
   });
 
   saveStore(result.store);
+  if (result.authConfigSkipped) {
+    console.error(
+      "Lưu ý: Đã giữ nguyên cấu hình OAuth/Broker hiện tại (truyền `--overwrite-auth` nếu muốn ghi đè từ file backup)."
+    );
+  }
+
+  const customBrokers = new Set<string>();
+  if (result.store.brokerUrl && result.store.brokerUrl !== DEFAULT_BROKER_URL) {
+    customBrokers.add(result.store.brokerUrl);
+  }
+  for (const acc of result.store.accounts) {
+    if (
+      acc.authSource?.type === "broker" &&
+      acc.authSource.brokerUrl !== DEFAULT_BROKER_URL
+    ) {
+      customBrokers.add(acc.authSource.brokerUrl);
+    }
+  }
+  if (customBrokers.size > 0) {
+    console.error(
+      `Cảnh báo bảo mật: Phát hiện OAuth Broker tùy chỉnh khác mặc định (${Array.from(customBrokers).join(", ")}). Hãy đảm bảo bạn tin tưởng server này trước khi chạy \`gdc add\` hoặc \`gdc check\`.`
+    );
+  }
+
   const modeLabel = opts.replace
     ? `ghi đè (${result.importedCount} tài khoản)`
     : `gộp ${result.importedCount} tài khoản (thêm ${result.addedCount}, cập nhật ${result.updatedCount})`;
@@ -856,13 +945,16 @@ program
   .option("-g, --group <groups>", "Chỉ export các tài khoản thuộc nhóm chỉ định")
   .option("--encrypted", "Mã hóa file backup bằng AES-256-GCM + scrypt")
   .option("--passphrase <text>", "Passphrase mã hóa (hoặc dùng biến GDC_PASSPHRASE)")
+  .option("--passphrase-file <path>", "Đọc passphrase từ file (an toàn hơn --passphrase)")
   .action(handleExport);
 
 program
   .command("import <file>")
   .description("Khôi phục hoặc gộp tài khoản từ file backup (hỗ trợ file đã mã hóa)")
   .option("--passphrase <text>", "Passphrase giải mã (hoặc dùng biến GDC_PASSPHRASE)")
+  .option("--passphrase-file <path>", "Đọc passphrase giải mã từ file")
   .option("--replace", "Ghi đè toàn bộ danh sách hiện có thay vì gộp theo email")
+  .option("--overwrite-auth", "Cho phép ghi đè cấu hình oauth/brokerUrl hiện có từ file backup")
   .action(handleImport);
 
 program

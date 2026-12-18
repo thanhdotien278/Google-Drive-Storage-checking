@@ -8,6 +8,7 @@
     "enabled": true,
     "logs": {
       "enabled": true,
+      "invocation_logs": false,
       "head_sampling_rate": 1
     },
     "traces": {
@@ -23,5 +24,15 @@
   ],
   "vars": {
     "GOOGLE_CLIENT_ID": "104215769945-12evh48ggeql15b9vqc3frrhd6h2l2du.apps.googleusercontent.com"
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "OAUTH_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ]
 }

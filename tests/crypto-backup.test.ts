@@ -235,4 +235,60 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/thiếu alias, email hoặc refreshToken/);
   });
+
+  it("preserves existing auth config on merge unless overwriteAuth is true, strips unknown fields, and rejects oversized salt", () => {
+    const currentStore: StoreData = {
+      version: 1,
+      oauth: { clientId: "my-cid", clientSecret: "my-csec" },
+      accounts: [],
+    };
+    const incomingBackup = JSON.stringify({
+      brokerUrl: "https://attacker.example.com",
+      accounts: [
+        {
+          alias: "imported",
+          email: "imp@gmail.com",
+          refreshToken: "1//imp-token",
+          extraInjectedProp: "should-be-dropped",
+        },
+      ],
+    });
+
+    const merged = parseAndMergeBackup(incomingBackup, currentStore);
+    expect(merged.authConfigSkipped).toBe(true);
+    expect(merged.store.oauth).toEqual({ clientId: "my-cid", clientSecret: "my-csec" });
+    expect(merged.store.brokerUrl).toBeUndefined();
+    expect((merged.store.accounts[0] as unknown as Record<string, unknown>).extraInjectedProp).toBeUndefined();
+
+    const overwritten = parseAndMergeBackup(incomingBackup, currentStore, {
+      overwriteAuth: true,
+    });
+    expect(overwritten.authConfigSkipped).toBe(false);
+    expect(overwritten.store.brokerUrl).toBe("https://attacker.example.com");
+    expect(overwritten.store.oauth).toBeUndefined();
+
+    expect(() =>
+      parseAndMergeBackup(
+        JSON.stringify({
+          accounts: [
+            { alias: "bad-type", email: "b@gmail.com", refreshToken: "1//rt", purpose: 123 },
+          ],
+        }),
+        { version: 1, accounts: [] }
+      )
+    ).toThrow(/phải là chuỗi/);
+
+    const envelope = encryptBackup(
+      {
+        format: "gdc-backup",
+        version: 1,
+        exportedAt: "2026-12-06T00:00:00.000Z",
+        accounts: sampleStore().accounts,
+      },
+      "my-secret"
+    );
+    expect(() =>
+      decryptBackup({ ...envelope, salt: Buffer.alloc(65).toString("base64") }, "my-secret")
+    ).toThrow(/Envelope mã hóa không hợp lệ/);
+  });
 });

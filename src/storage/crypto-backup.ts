@@ -19,6 +19,7 @@ const SCRYPT_MAXMEM = 256 * 1024 * 1024;
 const GCM_IV_BYTES = 12;
 const GCM_TAG_BYTES = 16;
 const MIN_SALT_BYTES = 16;
+const MAX_SALT_BYTES = 64;
 
 export interface BackupPayload {
   format: "gdc-backup";
@@ -143,6 +144,7 @@ export function encryptBackup(
   const iv = randomBytes(GCM_IV_BYTES);
   const kdfParams = { ...SCRYPT_PARAMS };
   const key = deriveKey(passphrase, salt, kdfParams);
+  const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
 
   const meta = {
     format: "gdc-backup" as const,
@@ -154,20 +156,24 @@ export function encryptBackup(
     accountCount: payload.accounts.length,
   };
 
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(buildEnvelopeAad(meta));
-  const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  const authTag = cipher.getAuthTag();
+  try {
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(buildEnvelopeAad(meta));
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const authTag = cipher.getAuthTag();
 
-  return {
-    ...meta,
-    encrypted: true,
-    salt: salt.toString("base64"),
-    iv: iv.toString("base64"),
-    authTag: authTag.toString("base64"),
-    ciphertext: ciphertext.toString("base64"),
-  };
+    return {
+      ...meta,
+      encrypted: true,
+      salt: salt.toString("base64"),
+      iv: iv.toString("base64"),
+      authTag: authTag.toString("base64"),
+      ciphertext: ciphertext.toString("base64"),
+    };
+  } finally {
+    key.fill(0);
+    plaintext.fill(0);
+  }
 }
 
 export function decryptBackup(
@@ -196,14 +202,17 @@ export function decryptBackup(
 
   if (
     salt.length < MIN_SALT_BYTES ||
+    salt.length > MAX_SALT_BYTES ||
     iv.length !== GCM_IV_BYTES ||
     authTag.length !== GCM_TAG_BYTES
   ) {
     throw new Error("Envelope mã hóa không hợp lệ (sai độ dài salt, iv hoặc authTag).");
   }
 
+  let key: Buffer | undefined;
+  let decryptedBuf: Buffer | undefined;
   try {
-    const key = deriveKey(passphrase, salt, params);
+    key = deriveKey(passphrase, salt, params);
     const decipher = createDecipheriv("aes-256-gcm", key, iv, {
       authTagLength: GCM_TAG_BYTES,
     });
@@ -220,12 +229,12 @@ export function decryptBackup(
     );
     decipher.setAuthTag(authTag);
 
-    const decrypted = Buffer.concat([
+    decryptedBuf = Buffer.concat([
       decipher.update(ciphertext),
       decipher.final(),
-    ]).toString("utf8");
+    ]);
 
-    const parsed = JSON.parse(decrypted) as BackupPayload;
+    const parsed = JSON.parse(decryptedBuf.toString("utf8")) as BackupPayload;
     if (!Array.isArray(parsed.accounts)) {
       throw new Error("Invalid accounts");
     }
@@ -234,6 +243,9 @@ export function decryptBackup(
     throw new Error(
       "Giải mã thất bại: mật khẩu không đúng hoặc file backup bị hỏng."
     );
+  } finally {
+    key?.fill(0);
+    decryptedBuf?.fill(0);
   }
 }
 
@@ -340,6 +352,30 @@ function normalizeAndValidateAccountRecord(item: unknown): AccountRecord {
     );
   }
 
+  for (const [field, value] of [
+    ["displayName", acc.displayName],
+    ["purpose", acc.purpose],
+    ["manualPlan", acc.manualPlan],
+    ["expiresAt", acc.expiresAt],
+  ] as const) {
+    if (value !== undefined && typeof value !== "string") {
+      throw new Error(
+        `Trường ${field} của tài khoản "${acc.alias}" phải là chuỗi.`
+      );
+    }
+  }
+
+  if (
+    acc.expectedLimitBytes !== undefined &&
+    (typeof acc.expectedLimitBytes !== "number" ||
+      !Number.isFinite(acc.expectedLimitBytes) ||
+      acc.expectedLimitBytes <= 0)
+  ) {
+    throw new Error(
+      `Trường expectedLimitBytes của tài khoản "${acc.alias}" phải là số dương.`
+    );
+  }
+
   const now = new Date().toISOString();
   const groups = acc.groups !== undefined ? normalizeGroups(acc.groups) : undefined;
   const normalizedAuthSource: AccountAuthSource | undefined =
@@ -348,12 +384,20 @@ function normalizeAndValidateAccountRecord(item: unknown): AccountRecord {
       : acc.authSource;
 
   return {
-    ...acc,
     alias: acc.alias.trim(),
     email: acc.email.trim(),
+    ...(acc.displayName !== undefined ? { displayName: acc.displayName } : {}),
+    ...(acc.purpose !== undefined ? { purpose: acc.purpose } : {}),
+    ...(groups && groups.length > 0 ? { groups } : {}),
+    ...(acc.manualPlan !== undefined ? { manualPlan: acc.manualPlan } : {}),
+    ...(acc.expiresAt !== undefined ? { expiresAt: acc.expiresAt } : {}),
+    ...(acc.expectedLimitBytes !== undefined
+      ? { expectedLimitBytes: acc.expectedLimitBytes }
+      : {}),
+    ...(normalizedAuthSource !== undefined
+      ? { authSource: normalizedAuthSource }
+      : {}),
     refreshToken: acc.refreshToken.trim(),
-    groups: groups && groups.length > 0 ? groups : undefined,
-    authSource: normalizedAuthSource,
     addedAt:
       typeof acc.addedAt === "string" && acc.addedAt.trim()
         ? acc.addedAt
@@ -387,8 +431,9 @@ function validateOptionalOAuth(oauth: unknown): OAuthConfig | undefined {
 
 function resolveMergedAuthConfig(
   sourceData: { brokerUrl?: unknown; oauth?: unknown },
-  currentStore: StoreData
-): { brokerUrl?: string; oauth?: OAuthConfig } {
+  currentStore: StoreData,
+  options?: { replace?: boolean; overwriteAuth?: boolean }
+): { brokerUrl?: string; oauth?: OAuthConfig; authConfigSkipped: boolean } {
   const oauth = validateOptionalOAuth(sourceData.oauth);
   const brokerUrl =
     typeof sourceData.brokerUrl === "string" && sourceData.brokerUrl.trim()
@@ -399,28 +444,37 @@ function resolveMergedAuthConfig(
           })()
         : undefined;
 
-  if (oauth) {
-    return { oauth, brokerUrl: undefined };
+  const hasCurrentAuth = Boolean(currentStore.oauth || currentStore.brokerUrl);
+  const canApplyIncoming =
+    Boolean(options?.replace) || Boolean(options?.overwriteAuth) || !hasCurrentAuth;
+
+  if (canApplyIncoming) {
+    if (oauth) {
+      return { oauth, brokerUrl: undefined, authConfigSkipped: false };
+    }
+    if (brokerUrl) {
+      return { brokerUrl, oauth: undefined, authConfigSkipped: false };
+    }
   }
-  if (brokerUrl) {
-    return { brokerUrl, oauth: undefined };
-  }
+
   return {
     brokerUrl: currentStore.brokerUrl,
     oauth: currentStore.oauth,
+    authConfigSkipped: !canApplyIncoming && Boolean(oauth || brokerUrl),
   };
 }
 
 export function parseAndMergeBackup(
   raw: string,
   currentStore: StoreData,
-  options?: { passphrase?: string; replace?: boolean }
+  options?: { passphrase?: string; replace?: boolean; overwriteAuth?: boolean }
 ): {
   store: StoreData;
   importedCount: number;
   addedCount: number;
   updatedCount: number;
   wasEncrypted: boolean;
+  authConfigSkipped: boolean;
 } {
   let parsed: unknown;
   try {
@@ -463,7 +517,11 @@ export function parseAndMergeBackup(
   }
 
   const incomingAccounts = sourceData.accounts.map(normalizeAndValidateAccountRecord);
-  const authConfig = resolveMergedAuthConfig(sourceData, currentStore);
+  const { authConfigSkipped, ...authConfig } = resolveMergedAuthConfig(
+    sourceData,
+    currentStore,
+    options
+  );
 
   if (options?.replace) {
     const nextAccounts: AccountRecord[] = [];
@@ -495,6 +553,7 @@ export function parseAndMergeBackup(
       addedCount: nextAccounts.length,
       updatedCount: 0,
       wasEncrypted,
+      authConfigSkipped,
     };
   }
 
@@ -544,5 +603,6 @@ export function parseAndMergeBackup(
     addedCount,
     updatedCount,
     wasEncrypted,
+    authConfigSkipped,
   };
 }

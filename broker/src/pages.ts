@@ -1257,7 +1257,7 @@ gdc check --details</code></pre>
   </section>
 `;
 
-const LANDING_SCRIPT = `
+export const LANDING_SCRIPT = `
   (function () {
     var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
     var panels = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));

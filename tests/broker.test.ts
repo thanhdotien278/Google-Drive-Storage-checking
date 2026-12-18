@@ -233,4 +233,95 @@ describe("Cloudflare Worker OAuth Broker", () => {
     expect(errRes.status).toBe(400);
     expect(await errRes.json()).toMatchObject({ error: "invalid_grant" });
   });
+
+  it("enforces security headers, blocks cross-origin and non-JSON POSTs, enforces rate limits, and handles upstream failures", async () => {
+    const landing = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/"),
+      ENV
+    );
+    expect(landing.headers.get("Strict-Transport-Security")).toContain("max-age=31536000");
+    expect(landing.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(landing.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(landing.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(landing.headers.get("Content-Security-Policy")).toMatch(/script-src 'sha256-[^']+'/);
+
+    const privacy = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/privacy"),
+      ENV
+    );
+    expect(privacy.headers.get("Content-Security-Policy")).toContain("script-src 'none'");
+
+    const crossOrigin = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/oauth/refresh", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example",
+        },
+        body: JSON.stringify({ refreshToken: "1//rt" }),
+      }),
+      ENV
+    );
+    expect(crossOrigin.status).toBe(403);
+    expect(await crossOrigin.json()).toMatchObject({ error: "forbidden_origin" });
+
+    const wrongCt = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/oauth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ refreshToken: "1//rt" }),
+      }),
+      ENV
+    );
+    expect(wrongCt.status).toBe(415);
+
+    const badVerifier = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/oauth/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: "auth-code",
+          codeVerifier: "invalid space!".padEnd(43, "a"),
+          redirectUri: "http://127.0.0.1:54321/oauth2callback",
+        }),
+      }),
+      ENV
+    );
+    expect(badVerifier.status).toBe(400);
+
+    const limitedEnv: BrokerEnv = {
+      ...ENV,
+      OAUTH_RATE_LIMITER: {
+        limit: vi.fn().mockResolvedValue({ success: false }),
+      },
+    };
+    const rateLimited = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/oauth/refresh", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "cf-connecting-ip": "203.0.113.10",
+        },
+        body: JSON.stringify({ refreshToken: "1//rt" }),
+      }),
+      limitedEnv
+    );
+    expect(rateLimited.status).toBe(429);
+    expect(rateLimited.headers.get("Retry-After")).toBe("60");
+
+    const timeoutFetch = vi.fn<typeof fetch>().mockRejectedValue(
+      Object.assign(new Error("timed out"), { name: "TimeoutError" })
+    );
+    const timeoutRes = await handleBrokerRequest(
+      new Request("https://gdc.3tsmart.com/oauth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: "1//rt" }),
+      }),
+      ENV,
+      timeoutFetch
+    );
+    expect(timeoutRes.status).toBe(504);
+    expect(await timeoutRes.json()).toMatchObject({ error: "upstream_timeout" });
+  });
 });

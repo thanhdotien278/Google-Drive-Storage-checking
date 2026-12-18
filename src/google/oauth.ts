@@ -86,13 +86,38 @@ export function openBrowser(url: string): void {
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const CALLBACK_HTML_HEADERS: Record<string, string> = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+};
+
+function timingSafeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function renderHtml(title: string, message: string): string {
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
   return `<!doctype html>
 <html lang="vi">
-<head><meta charset="utf-8"><title>${title}</title>
+<head><meta charset="utf-8"><title>${safeTitle}</title>
 <style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:520px;margin:64px auto;padding:24px;line-height:1.5;color:#1f2937}h1{font-size:20px;margin-bottom:8px}</style>
 </head>
-<body><h1>${title}</h1><p>${message}</p></body>
+<body><h1>${safeTitle}</h1><p>${safeMessage}</p></body>
 </html>`;
 }
 
@@ -121,18 +146,18 @@ export async function exchangeCodeForTokens(
     signal: AbortSignal.timeout(15_000),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseJsonSafe<{
     access_token?: string;
     refresh_token?: string;
     expires_in?: number;
     error?: string;
     error_description?: string;
-  };
+  }>(res);
 
-  if (!res.ok || !data.access_token) {
+  if (!res.ok || !data?.access_token) {
     throw new AuthError(
-      `Đổi authorization code thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
-      data.error === "invalid_grant" ? "INVALID_GRANT" : "OAUTH_ERROR"
+      `Đổi authorization code thất bại: ${data?.error_description ?? data?.error ?? res.statusText}`,
+      data?.error === "invalid_grant" ? "INVALID_GRANT" : "OAUTH_ERROR"
     );
   }
 
@@ -168,19 +193,19 @@ export async function refreshAccessToken(
     signal: AbortSignal.timeout(15_000),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseJsonSafe<{
     access_token?: string;
     expires_in?: number;
     error?: string;
     error_description?: string;
-  };
+  }>(res);
 
-  if (!res.ok || !data.access_token) {
-    const isInvalidGrant = data.error === "invalid_grant";
+  if (!res.ok || !data?.access_token) {
+    const isInvalidGrant = data?.error === "invalid_grant";
     throw new AuthError(
       isInvalidGrant
         ? "Refresh token đã hết hạn hoặc bị thu hồi (invalid_grant). Hãy chạy lại `gdc add`."
-        : `Làm mới token thất bại: ${data.error_description ?? data.error ?? res.statusText}`,
+        : `Làm mới token thất bại: ${data?.error_description ?? data?.error ?? res.statusText}`,
       isInvalidGrant ? "INVALID_GRANT" : "OAUTH_ERROR"
     );
   }
@@ -206,6 +231,16 @@ export function normalizeBrokerUrl(rawUrl: string): string {
   if (parsed.protocol !== "https:" && !isLocalHttp) {
     throw new Error(
       "Broker URL phải dùng HTTPS (chỉ cho phép HTTP cho localhost/127.0.0.1 khi phát triển)."
+    );
+  }
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new Error(
+      "Broker URL không được chứa thông tin đăng nhập, query string hoặc fragment."
     );
   }
 
@@ -355,13 +390,20 @@ export async function revokeToken(
 
 export async function authorizeInteractive(
   auth: OAuthConfig | AuthProvider,
-  options?: { timeoutMs?: number; onAuthUrl?: (url: string) => void }
+  options?: {
+    timeoutMs?: number;
+    onAuthUrl?: (url: string) => void;
+    openBrowserFn?: (url: string) => void;
+    fetchFn?: FetchLike;
+  }
 ): Promise<TokenResponse> {
+  const fetchFn = options?.fetchFn ?? fetch;
+  const openBrowserImpl = options?.openBrowserFn ?? openBrowser;
   const provider: AuthProvider =
     "type" in auth ? auth : { type: "byo", oauth: auth };
   const clientId =
     provider.type === "broker"
-      ? (await fetchBrokerConfig(provider.brokerUrl)).clientId
+      ? (await fetchBrokerConfig(provider.brokerUrl, fetchFn)).clientId
       : provider.oauth.clientId;
 
   const timeoutMs = options?.timeoutMs ?? 180_000;
@@ -393,8 +435,19 @@ export async function authorizeInteractive(
       const returnedState = reqUrl.searchParams.get("state");
       const returnedCode = reqUrl.searchParams.get("code");
 
+      if (!returnedState || !timingSafeEqualString(returnedState, state)) {
+        res.writeHead(400, CALLBACK_HTML_HEADERS);
+        res.end(
+          renderHtml(
+            "Xác thực không hợp lệ",
+            "Tham số state không khớp. Vui lòng quay lại tab đăng nhập Google và thử lại."
+          )
+        );
+        return;
+      }
+
       if (error) {
-        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        res.writeHead(400, CALLBACK_HTML_HEADERS);
         res.end(
           renderHtml(
             "Xác thực bị hủy",
@@ -406,22 +459,22 @@ export async function authorizeInteractive(
         return;
       }
 
-      if (returnedState !== state || !returnedCode) {
-        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+      if (!returnedCode) {
+        res.writeHead(400, CALLBACK_HTML_HEADERS);
         res.end(
           renderHtml(
             "Xác thực không hợp lệ",
-            "Tham số state hoặc code không khớp. Vui lòng thử lại."
+            "Thiếu tham số code từ Google. Vui lòng thử lại."
           )
         );
         cleanup();
         reject(
-          new AuthError("Callback OAuth không hợp lệ (state mismatch).", "OAUTH_ERROR")
+          new AuthError("Callback OAuth không hợp lệ (thiếu code).", "OAUTH_ERROR")
         );
         return;
       }
 
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.writeHead(200, CALLBACK_HTML_HEADERS);
       res.end(
         renderHtml(
           "Đăng nhập thành công!",
@@ -462,23 +515,29 @@ export async function authorizeInteractive(
       });
 
       options?.onAuthUrl?.(authUrl);
-      openBrowser(authUrl);
+      openBrowserImpl(authUrl);
     });
   });
 
   if (provider.type === "broker") {
-    return exchangeCodeViaBroker({
+    return exchangeCodeViaBroker(
+      {
+        code,
+        codeVerifier,
+        redirectUri,
+        brokerUrl: provider.brokerUrl,
+      },
+      fetchFn
+    );
+  }
+
+  return exchangeCodeForTokens(
+    {
       code,
       codeVerifier,
       redirectUri,
-      brokerUrl: provider.brokerUrl,
-    });
-  }
-
-  return exchangeCodeForTokens({
-    code,
-    codeVerifier,
-    redirectUri,
-    oauth: provider.oauth,
-  });
+      oauth: provider.oauth,
+    },
+    fetchFn
+  );
 }

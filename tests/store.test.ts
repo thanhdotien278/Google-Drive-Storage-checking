@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AccountRecord,
   filterAccountsByGroup,
@@ -173,5 +173,18 @@ describe("local store", () => {
     expect(filterAccountsByGroup(accounts, " , ")).toEqual([]);
     expect(filterAccountsByGroup(accounts, "missing")).toEqual([]);
     expect(filterAccountsByGroup(accounts)).toHaveLength(3);
+  });
+
+  it("warns on POSIX when store.json has overly permissive file mode", () => {
+    if (process.platform === "win32") return;
+    saveStore({ version: 1, accounts: [] });
+    chmodSync(getStorePath(), 0o644);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      loadStore();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("chmod 600"));
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

@@ -134,4 +134,32 @@ describe("UI renderers", () => {
     expect(accountsOut).toContain("Groups");
     expect(accountsOut).toContain("work, ai-pro");
   });
+
+  it("strips ANSI/OSC terminal escape sequences and neutralizes leading-whitespace CSV formulas", () => {
+    const injected: AccountCheckResult[] = [
+      {
+        ok: false,
+        alias: "evil\x1b]52;c;YWRtaW4=\x07",
+        email: "evil@gmail.com",
+        purpose: " \x1b[31mred\x1b[0m",
+        error: "bad\r\n\x1b[2Jfake",
+      },
+      {
+        ok: true,
+        alias: "space-formula",
+        email: "sf@gmail.com",
+        purpose: " =HYPERLINK(\"http://evil\",\"click\")",
+        quota: computeQuota({ limit: String(15 * GIB), usage: String(1 * GIB) }),
+        plan: resolveAccountPlan(15 * GIB),
+      },
+    ];
+
+    const tableOut = renderCheckTable(injected, { useColor: false });
+    expect(tableOut).not.toContain("\x1b]");
+    expect(tableOut).not.toContain("\x1b[2J");
+    expect(tableOut).not.toContain("\x1b[31m");
+
+    const csvOut = renderCsv(injected);
+    expect(csvOut).toContain("' =HYPERLINK");
+  });
 });

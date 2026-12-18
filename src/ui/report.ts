@@ -1091,7 +1091,8 @@ export function renderHtmlReport(
     const csvEsc = (v) => {
       const raw = String(v ?? "");
       const safe =
-        /^[=+@\\t\\r-]/.test(raw) && !/^-?\\d+(\\.\\d+)?$/.test(raw)
+        (/^[\s]*[=+@\\t\\r-]/.test(raw) || /^[\\t\\r\\n]/.test(raw)) &&
+        !/^-?\\d+(\\.\\d+)?$/.test(raw)
           ? "'" + raw
           : raw;
       return /[",\\n\\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;

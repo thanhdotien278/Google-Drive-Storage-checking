@@ -27,6 +27,18 @@ export interface AccountCheckFailure {
 export type AccountCheckResult = AccountCheckSuccess | AccountCheckFailure;
 
 const ANSI_REGEX = /\x1B\[[0-9;]*m/g;
+const OSC_SEQUENCE_REGEX = /\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g;
+const CSI_SEQUENCE_REGEX = /\x1B\[[0-?]*[ -/]*[@-~]/g;
+const ESC_TWO_BYTE_REGEX = /\x1B[@-Z\\-_]/g;
+const CONTROL_CHAR_REGEX = /[\x00-\x1F\x7F-\x9F]/g;
+
+export function sanitizeTerminalText(text: string): string {
+  return text
+    .replace(OSC_SEQUENCE_REGEX, "")
+    .replace(CSI_SEQUENCE_REGEX, "")
+    .replace(ESC_TWO_BYTE_REGEX, "")
+    .replace(CONTROL_CHAR_REGEX, " ");
+}
 
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_REGEX, "");
@@ -121,7 +133,7 @@ function renderGrid(
 }
 
 function formatPlanCell(result: AccountCheckSuccess, useColor: boolean): string {
-  const text = result.plan.displayPlan;
+  const text = sanitizeTerminalText(result.plan.displayPlan);
   if (result.plan.change === "downgraded") {
     return colorize(text, "31", useColor);
   }
@@ -166,14 +178,20 @@ export function renderCheckTable(
   }
 
   const rows: string[][] = results.map((res) => {
-    const groupsCell = res.groups?.length ? res.groups.join(", ") : "-";
+    const groupsCell = res.groups?.length
+      ? res.groups.map((g) => sanitizeTerminalText(g)).join(", ")
+      : "-";
+    const safeAlias = sanitizeTerminalText(res.alias);
+    const safeEmail = sanitizeTerminalText(res.email);
+    const safePurpose = res.purpose ? sanitizeTerminalText(res.purpose) : "-";
     if (!res.ok) {
+      const safeError = sanitizeTerminalText(res.error);
       const base = [
-        res.alias,
-        res.email,
-        res.purpose ?? "-",
+        safeAlias,
+        safeEmail,
+        safePurpose,
         ...(showGroups ? [groupsCell] : []),
-        colorize(`ERROR: ${res.error}`, "31", useColor),
+        colorize(`ERROR: ${safeError}`, "31", useColor),
         "-",
         "-",
         "-",
@@ -186,9 +204,9 @@ export function renderCheckTable(
     }
 
     const base = [
-      res.alias,
-      res.email,
-      res.purpose ?? "-",
+      safeAlias,
+      safeEmail,
+      safePurpose,
       ...(showGroups ? [groupsCell] : []),
       formatPlanCell(res, useColor),
       formatBytes(res.quota.usageBytes, { si }),
@@ -251,12 +269,14 @@ export function renderAccountsTable(
   ];
 
   const rows = accounts.map((acc) => [
-    acc.alias,
-    acc.email,
-    acc.purpose ?? "-",
-    acc.groups?.length ? acc.groups.join(", ") : "-",
-    acc.manualPlan ?? "(auto)",
-    acc.expiresAt ?? "-",
+    sanitizeTerminalText(acc.alias),
+    sanitizeTerminalText(acc.email),
+    acc.purpose ? sanitizeTerminalText(acc.purpose) : "-",
+    acc.groups?.length
+      ? acc.groups.map((g) => sanitizeTerminalText(g)).join(", ")
+      : "-",
+    acc.manualPlan ? sanitizeTerminalText(acc.manualPlan) : "(auto)",
+    acc.expiresAt ? sanitizeTerminalText(acc.expiresAt) : "-",
   ]);
 
   return renderGrid(columns, rows, useColor);
@@ -264,7 +284,8 @@ export function renderAccountsTable(
 
 function escapeCsvCell(value: string): string {
   const safe =
-    /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value)
+    (/^[\s]*[=+\-@\t\r]/.test(value) || /^[\t\r\n]/.test(value)) &&
+    !/^-?\d+(\.\d+)?$/.test(value)
       ? `'${value}`
       : value;
   if (/[",\n\r]/.test(safe)) {

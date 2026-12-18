@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,26 +13,16 @@ function runCli(
   args: string[],
   env: Record<string, string | undefined>
 ): { status: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execFileSync(TSX_BIN, [CLI_ENTRY, ...args], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, ...env },
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return { status: 0, stdout, stderr: "" };
-  } catch (err) {
-    const e = err as {
-      status?: number;
-      stdout?: string | Buffer;
-      stderr?: string | Buffer;
-    };
-    return {
-      status: e.status ?? 1,
-      stdout: e.stdout ? String(e.stdout) : "",
-      stderr: e.stderr ? String(e.stderr) : "",
-    };
-  }
+  const res = spawnSync(TSX_BIN, [CLI_ENTRY, ...args], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout ?? "",
+    stderr: res.stderr ?? "",
+  };
 }
 
 describe("CLI commands integration (tag, list, check, report, export, import)", () => {
@@ -175,5 +165,51 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const listDst = runCli(["list"], dstEnv);
     expect(listDst.stdout).toContain("alpha@gmail.com");
     expect(listDst.stdout).not.toContain("beta@gmail.com");
+  });
+
+  it("supports --passphrase-file for export/import, rejects conflicting passphrase flags, and preserves existing auth config on merge", () => {
+    const passFile = path.join(tmpDir, "pass.txt");
+    writeFileSync(passFile, "strong-file-passphrase-2026\n", { mode: 0o600 });
+    const encFile = path.join(tmpDir, "file-pass.enc.json");
+
+    const conflict = runCli(
+      ["export", "--encrypted", "--passphrase", "abc", "--passphrase-file", passFile],
+      { GDC_CONFIG_DIR: tmpDir }
+    );
+    expect(conflict.status).toBe(1);
+    expect(conflict.stderr).toContain("Không dùng đồng thời");
+
+    const expRes = runCli(
+      ["export", "--encrypted", "--passphrase-file", passFile, "-o", encFile],
+      { GDC_CONFIG_DIR: tmpDir }
+    );
+    expect(expRes.status).toBe(0);
+
+    const impRes = runCli(
+      ["import", encFile, "--passphrase-file", passFile],
+      { GDC_CONFIG_DIR: restoreDir }
+    );
+    expect(impRes.status).toBe(0);
+    expect(impRes.stdout).toContain("đã giải mã");
+
+    const customBrokerBackup = path.join(tmpDir, "custom-broker.json");
+    writeFileSync(
+      customBrokerBackup,
+      JSON.stringify({
+        brokerUrl: "https://custom-broker.example.com",
+        accounts: [
+          {
+            alias: "custom",
+            email: "custom@gmail.com",
+            refreshToken: "1//custom",
+          },
+        ],
+      })
+    );
+    const customImp = runCli(["import", customBrokerBackup], {
+      GDC_CONFIG_DIR: restoreDir,
+    });
+    expect(customImp.status).toBe(0);
+    expect(customImp.stderr).toContain("giữ nguyên cấu hình OAuth/Broker");
   });
 });
