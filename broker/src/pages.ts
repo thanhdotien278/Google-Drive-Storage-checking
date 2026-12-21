@@ -164,7 +164,6 @@ const SHARED_CSS = `
   .wrap { max-width: 1080px; margin-inline: auto; }
   .col { max-width: 760px; margin-inline: auto; }
 
-  /* Header */
   .site-head {
     position: sticky;
     top: 0;
@@ -227,7 +226,6 @@ const SHARED_CSS = `
     text-decoration: none;
   }
 
-  /* Buttons */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -263,7 +261,6 @@ const SHARED_CSS = `
   }
   .gh-mark { width: 16px; height: 16px; flex: none; }
 
-  /* Typography */
   .display {
     margin: 0;
     font: 700 clamp(36px, 5.5vw, 64px)/1.05 var(--font-display);
@@ -304,7 +301,6 @@ const SHARED_CSS = `
     line-height: 1.5;
   }
 
-  /* Landing Sections */
   .hero { padding-top: 56px; }
   .intro {
     text-align: center;
@@ -345,7 +341,6 @@ const SHARED_CSS = `
     text-wrap: pretty;
   }
 
-  /* Panels & macOS Terminal Window */
   .panel {
     background: var(--bg-2);
     border: 1px solid var(--sep-2);
@@ -436,7 +431,6 @@ const SHARED_CSS = `
     gap: 8px;
   }
 
-  /* Command Gallery Tabs */
   .tabs {
     display: flex;
     flex-wrap: wrap;
@@ -466,7 +460,6 @@ const SHARED_CSS = `
   }
   .tab-panel[hidden] { display: none; }
 
-  /* Command Reference Table */
   .cmd-wrap {
     max-width: 760px;
     margin: 28px auto 0;
@@ -505,7 +498,6 @@ const SHARED_CSS = `
     white-space: nowrap;
   }
 
-  /* Hairline Feature Grid (osmates.com style) */
   .more {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -561,7 +553,6 @@ const SHARED_CSS = `
     font-size: 14.5px;
   }
 
-  /* Architecture Flow */
   .flow {
     max-width: 760px;
     margin: 26px auto 0;
@@ -593,7 +584,6 @@ const SHARED_CSS = `
     color: var(--fg-2);
   }
 
-  /* Code Blocks with Copy */
   .code-stack {
     max-width: 760px;
     margin: 24px auto 0;
@@ -651,7 +641,6 @@ const SHARED_CSS = `
     color: var(--fg);
   }
 
-  /* Subpages (Privacy / FAQ) */
   .doc-main { padding: 48px 0 72px; }
   .doc-head {
     max-width: 760px;
@@ -719,7 +708,6 @@ const SHARED_CSS = `
     color: var(--fg);
   }
 
-  /* Footer */
   .site-foot {
     margin-top: 84px;
     border-top: 1px solid var(--sep);
@@ -763,7 +751,6 @@ const SHARED_CSS = `
   .foot-nav a { color: var(--fg-2); }
   .foot-nav a:hover { color: var(--fg); }
 
-  /* Responsive */
   @media (max-width: 820px) {
     .more-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1270,7 +1257,7 @@ gdc check --details</code></pre>
   </section>
 `;
 
-const LANDING_SCRIPT = `
+export const LANDING_SCRIPT = `
   (function () {
     var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
     var panels = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));

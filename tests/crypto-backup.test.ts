@@ -82,12 +82,10 @@ describe("encrypted backup & import", () => {
       /Giải mã thất bại/
     );
 
-    // Tampered AAD metadata (accountCount changed)
     expect(() =>
       decryptBackup({ ...envelope, accountCount: 99 }, "my-secret")
     ).toThrow(/Giải mã thất bại/);
 
-    // Truncated authTag (<16 bytes)
     expect(() =>
       decryptBackup(
         { ...envelope, authTag: Buffer.alloc(8).toString("base64") },
@@ -95,7 +93,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Envelope mã hóa không hợp lệ/);
 
-    // Wrong IV length
     expect(() =>
       decryptBackup(
         { ...envelope, iv: Buffer.alloc(8).toString("base64") },
@@ -103,7 +100,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Envelope mã hóa không hợp lệ/);
 
-    // Unsafe kdfParams (CPU DoS / wrong keyLen)
     expect(() =>
       decryptBackup(
         {
@@ -114,7 +110,6 @@ describe("encrypted backup & import", () => {
       )
     ).toThrow(/Tham số KDF/);
 
-    // Unsupported version / kdf
     const wrongVersion = { ...envelope, version: 2 } as unknown as EncryptedBackupEnvelope;
     expect(isEncryptedBackup(wrongVersion)).toBe(false);
     expect(() => decryptBackup(wrongVersion, "my-secret")).toThrow(/không được hỗ trợ/);
@@ -161,7 +156,6 @@ describe("encrypted backup & import", () => {
     expect(merged.store.accounts[1].alias).toBe("work-main-2");
     expect(merged.store.accounts[1].refreshToken).toBe("1//super-secret-token-work");
 
-    // Same alias conflict on new email
     const conflictDest: StoreData = {
       version: 1,
       accounts: [
@@ -183,7 +177,6 @@ describe("encrypted backup & import", () => {
       "work-main-2",
     ]);
 
-    // Replace clears stale BYO oauth when importing broker backup
     const replaced = parseAndMergeBackup(workOnlyEncrypted, destinationStore, {
       passphrase: "pass",
       replace: true,
@@ -204,7 +197,6 @@ describe("encrypted backup & import", () => {
     expect(imported.wasEncrypted).toBe(false);
     expect(imported.addedCount).toBe(2);
 
-    // Replace deduplicates duplicate emails/aliases within a single backup
     const dupBackup = JSON.stringify({
       accounts: [
         { alias: "dup", email: "a@gmail.com", refreshToken: "1//first" },
@@ -242,5 +234,61 @@ describe("encrypted backup & import", () => {
         { version: 1, accounts: [] }
       )
     ).toThrow(/thiếu alias, email hoặc refreshToken/);
+  });
+
+  it("preserves existing auth config on merge unless overwriteAuth is true, strips unknown fields, and rejects oversized salt", () => {
+    const currentStore: StoreData = {
+      version: 1,
+      oauth: { clientId: "my-cid", clientSecret: "my-csec" },
+      accounts: [],
+    };
+    const incomingBackup = JSON.stringify({
+      brokerUrl: "https://attacker.example.com",
+      accounts: [
+        {
+          alias: "imported",
+          email: "imp@gmail.com",
+          refreshToken: "1//imp-token",
+          extraInjectedProp: "should-be-dropped",
+        },
+      ],
+    });
+
+    const merged = parseAndMergeBackup(incomingBackup, currentStore);
+    expect(merged.authConfigSkipped).toBe(true);
+    expect(merged.store.oauth).toEqual({ clientId: "my-cid", clientSecret: "my-csec" });
+    expect(merged.store.brokerUrl).toBeUndefined();
+    expect((merged.store.accounts[0] as unknown as Record<string, unknown>).extraInjectedProp).toBeUndefined();
+
+    const overwritten = parseAndMergeBackup(incomingBackup, currentStore, {
+      overwriteAuth: true,
+    });
+    expect(overwritten.authConfigSkipped).toBe(false);
+    expect(overwritten.store.brokerUrl).toBe("https://attacker.example.com");
+    expect(overwritten.store.oauth).toBeUndefined();
+
+    expect(() =>
+      parseAndMergeBackup(
+        JSON.stringify({
+          accounts: [
+            { alias: "bad-type", email: "b@gmail.com", refreshToken: "1//rt", purpose: 123 },
+          ],
+        }),
+        { version: 1, accounts: [] }
+      )
+    ).toThrow(/phải là chuỗi/);
+
+    const envelope = encryptBackup(
+      {
+        format: "gdc-backup",
+        version: 1,
+        exportedAt: "2026-12-06T00:00:00.000Z",
+        accounts: sampleStore().accounts,
+      },
+      "my-secret"
+    );
+    expect(() =>
+      decryptBackup({ ...envelope, salt: Buffer.alloc(65).toString("base64") }, "my-secret")
+    ).toThrow(/Envelope mã hóa không hợp lệ/);
   });
 });

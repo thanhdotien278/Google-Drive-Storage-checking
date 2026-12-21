@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,26 +13,16 @@ function runCli(
   args: string[],
   env: Record<string, string | undefined>
 ): { status: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execFileSync(TSX_BIN, [CLI_ENTRY, ...args], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, ...env },
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return { status: 0, stdout, stderr: "" };
-  } catch (err) {
-    const e = err as {
-      status?: number;
-      stdout?: string | Buffer;
-      stderr?: string | Buffer;
-    };
-    return {
-      status: e.status ?? 1,
-      stdout: e.stdout ? String(e.stdout) : "",
-      stderr: e.stderr ? String(e.stderr) : "",
-    };
-  }
+  const res = spawnSync(TSX_BIN, [CLI_ENTRY, ...args], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+  return {
+    status: res.status ?? 1,
+    stdout: res.stdout ?? "",
+    stderr: res.stderr ?? "",
+  };
 }
 
 describe("CLI commands integration (tag, list, check, report, export, import)", () => {
@@ -85,12 +75,10 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
   it("updates groups via `gdc tag` without clobbering on --purpose and handles --clear-groups + --add-group", () => {
     const env = { GDC_CONFIG_DIR: tmpDir };
 
-    // Updating only --purpose preserves groups
     let res = runCli(["tag", "alpha", "--purpose", "Primary"], env);
     expect(res.status).toBe(0);
     expect(runCli(["list", "-g", "work"], env).stdout).toContain("alpha");
 
-    // --add-group and --remove-group
     res = runCli(["tag", "alpha", "--add-group", "AI-Pro,work"], env);
     expect(res.status).toBe(0);
     expect(runCli(["list", "-g", "ai-pro"], env).stdout).toContain("alpha");
@@ -101,7 +89,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
       'Không có tài khoản nào thuộc nhóm "work"'
     );
 
-    // --clear-groups combined with --add-group keeps newly added group
     res = runCli(
       ["tag", "alpha", "--clear-groups", "--add-group", "team"],
       env
@@ -143,7 +130,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const srcEnv = { GDC_CONFIG_DIR: tmpDir };
     const encFile = path.join(tmpDir, "work.enc.json");
 
-    // Rejects --passphrase without --encrypted
     const noEncFlag = runCli(
       ["export", "--passphrase", "secret", "-o", encFile],
       srcEnv
@@ -151,12 +137,10 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     expect(noEncFlag.status).toBe(1);
     expect(noEncFlag.stderr).toContain("--encrypted");
 
-    // Rejects non-TTY without passphrase
     const noPass = runCli(["export", "--encrypted", "-o", encFile], srcEnv);
     expect(noPass.status).toBe(1);
     expect(noPass.stderr).toContain("non-interactive");
 
-    // Encrypted export to file creates 0600 file
     const expRes = runCli(
       ["export", "--encrypted", "-g", "work", "-o", encFile],
       { ...srcEnv, GDC_PASSPHRASE: "cli-pass-2026" }
@@ -165,7 +149,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     expect(statSync(encFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(encFile, "utf8")).not.toContain("1//alpha-token");
 
-    // Export to stdout (`-o -`) produces clean JSON on stdout
     const stdoutRes = runCli(
       ["export", "--encrypted", "-o", "-"],
       { ...srcEnv, GDC_PASSPHRASE: "cli-pass-2026" }
@@ -174,7 +157,6 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const parsedStdout = JSON.parse(stdoutRes.stdout) as { encrypted: boolean };
     expect(parsedStdout.encrypted).toBe(true);
 
-    // Import into clean config dir via GDC_PASSPHRASE
     const dstEnv = { GDC_CONFIG_DIR: restoreDir, GDC_PASSPHRASE: "cli-pass-2026" };
     const impRes = runCli(["import", encFile], dstEnv);
     expect(impRes.status).toBe(0);
@@ -183,5 +165,51 @@ describe("CLI commands integration (tag, list, check, report, export, import)", 
     const listDst = runCli(["list"], dstEnv);
     expect(listDst.stdout).toContain("alpha@gmail.com");
     expect(listDst.stdout).not.toContain("beta@gmail.com");
+  });
+
+  it("supports --passphrase-file for export/import, rejects conflicting passphrase flags, and preserves existing auth config on merge", () => {
+    const passFile = path.join(tmpDir, "pass.txt");
+    writeFileSync(passFile, "strong-file-passphrase-2026\n", { mode: 0o600 });
+    const encFile = path.join(tmpDir, "file-pass.enc.json");
+
+    const conflict = runCli(
+      ["export", "--encrypted", "--passphrase", "abc", "--passphrase-file", passFile],
+      { GDC_CONFIG_DIR: tmpDir }
+    );
+    expect(conflict.status).toBe(1);
+    expect(conflict.stderr).toContain("Không dùng đồng thời");
+
+    const expRes = runCli(
+      ["export", "--encrypted", "--passphrase-file", passFile, "-o", encFile],
+      { GDC_CONFIG_DIR: tmpDir }
+    );
+    expect(expRes.status).toBe(0);
+
+    const impRes = runCli(
+      ["import", encFile, "--passphrase-file", passFile],
+      { GDC_CONFIG_DIR: restoreDir }
+    );
+    expect(impRes.status).toBe(0);
+    expect(impRes.stdout).toContain("đã giải mã");
+
+    const customBrokerBackup = path.join(tmpDir, "custom-broker.json");
+    writeFileSync(
+      customBrokerBackup,
+      JSON.stringify({
+        brokerUrl: "https://custom-broker.example.com",
+        accounts: [
+          {
+            alias: "custom",
+            email: "custom@gmail.com",
+            refreshToken: "1//custom",
+          },
+        ],
+      })
+    );
+    const customImp = runCli(["import", customBrokerBackup], {
+      GDC_CONFIG_DIR: restoreDir,
+    });
+    expect(customImp.status).toBe(0);
+    expect(customImp.stderr).toContain("giữ nguyên cấu hình OAuth/Broker");
   });
 });

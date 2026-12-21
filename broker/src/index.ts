@@ -1,13 +1,31 @@
-import { FAQ_HTML, LANDING_HTML, PRIVACY_HTML } from "./pages.js";
+import { createHash } from "node:crypto";
+import { FAQ_HTML, LANDING_HTML, LANDING_SCRIPT, PRIVACY_HTML } from "./pages.js";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const MAX_BODY_BYTES = 8_192;
+const PKCE_VERIFIER_REGEX = /^[A-Za-z0-9._~-]{43,128}$/;
+const LANDING_SCRIPT_SHA256 = createHash("sha256")
+  .update(LANDING_SCRIPT, "utf8")
+  .digest("base64");
+
+const BASE_SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
+export interface RateLimiterBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
 
 export interface BrokerEnv {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
+  OAUTH_RATE_LIMITER?: RateLimiterBinding;
 }
 
 interface GoogleTokenErrorBody {
@@ -21,23 +39,42 @@ interface GoogleTokenSuccessBody {
   expires_in?: number;
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
+function jsonResponse(
+  payload: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...BASE_SECURITY_HEADERS,
+      ...extraHeaders,
     },
   });
 }
 
-function htmlResponse(html: string, status = 200): Response {
+function buildHtmlHeaders(allowLandingScript: boolean): Record<string, string> {
+  const scriptSrc = allowLandingScript
+    ? `'sha256-${LANDING_SCRIPT_SHA256}'`
+    : "'none'";
+  return {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "public, max-age=300",
+    ...BASE_SECURITY_HEADERS,
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src ${scriptSrc}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+  };
+}
+
+function htmlResponse(
+  html: string,
+  status = 200,
+  allowLandingScript = false
+): Response {
   return new Response(html, {
     status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
-    },
+    headers: buildHtmlHeaders(allowLandingScript),
   });
 }
 
@@ -49,9 +86,6 @@ function logError(event: string, route: string, status: number, message: string)
   console.error(JSON.stringify({ event, route, status, message }));
 }
 
-/**
- * Allow only explicit IPv4 loopback `/oauth2callback` URIs with an explicit port.
- */
 export function isAllowedLoopbackRedirectUri(uri: string): boolean {
   let parsed: URL;
   try {
@@ -184,12 +218,32 @@ async function callGoogleTokenEndpoint(
   params: URLSearchParams,
   fetchFn: typeof fetch
 ): Promise<{ ok: boolean; status: number; data: GoogleTokenSuccessBody & GoogleTokenErrorBody }> {
-  const res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
-    signal: AbortSignal.timeout(15_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      ok: false,
+      status: isTimeout ? 504 : 502,
+      data: isTimeout
+        ? {
+            error: "upstream_timeout",
+            error_description: "Google token endpoint timed out.",
+          }
+        : {
+            error: "upstream_unreachable",
+            error_description: "Unable to reach Google token endpoint.",
+          },
+    };
+  }
 
   let data: GoogleTokenSuccessBody & GoogleTokenErrorBody = {};
   try {
@@ -205,10 +259,6 @@ function normalizeUpstreamErrorStatus(status: number): number {
   return status >= 400 && status <= 599 ? status : 502;
 }
 
-/**
- * Stateless OAuth Broker handler holding only GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.
- * Never persists or logs authorization codes, PKCE verifiers, or user tokens.
- */
 export async function handleBrokerRequest(
   request: Request,
   env: BrokerEnv,
@@ -225,17 +275,15 @@ export async function handleBrokerRequest(
     const event =
       route === "/" ? "landing_page" : route === "/privacy" ? "privacy_page" : "faq_page";
     logInfo(event, route, 200);
+    const allowLandingScript = route === "/";
     const html =
       route === "/" ? LANDING_HTML : route === "/privacy" ? PRIVACY_HTML : FAQ_HTML;
     return method === "HEAD"
       ? new Response(null, {
           status: 200,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "public, max-age=300",
-          },
+          headers: buildHtmlHeaders(allowLandingScript),
         })
-      : htmlResponse(html, 200);
+      : htmlResponse(html, 200, allowLandingScript);
   }
 
   if (route === "/health") {
@@ -249,6 +297,7 @@ export async function handleBrokerRequest(
           headers: {
             "Content-Type": "application/json; charset=utf-8",
             "Cache-Control": "no-store",
+            ...BASE_SECURITY_HEADERS,
           },
         })
       : jsonResponse({ ok: true }, 200);
@@ -287,6 +336,50 @@ export async function handleBrokerRequest(
     return jsonResponse({ clientId, scope: DRIVE_SCOPE }, 200);
   }
 
+  if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) {
+    logInfo("forbidden_origin", route, 403);
+    return jsonResponse(
+      {
+        error: "forbidden_origin",
+        error_description: "Browser cross-origin requests are not allowed.",
+      },
+      403
+    );
+  }
+
+  const mediaType = (request.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (mediaType !== "application/json") {
+    logInfo("unsupported_media_type", route, 415);
+    return jsonResponse(
+      {
+        error: "unsupported_media_type",
+        error_description: "Content-Type must be application/json.",
+      },
+      415
+    );
+  }
+
+  if (env.OAUTH_RATE_LIMITER) {
+    const clientIp = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await env.OAUTH_RATE_LIMITER.limit({
+      key: `${route}:${clientIp}`,
+    });
+    if (!success) {
+      logInfo("rate_limited", route, 429);
+      return jsonResponse(
+        {
+          error: "rate_limited",
+          error_description: "Too many requests. Please try again shortly.",
+        },
+        429,
+        { "Retry-After": "60" }
+      );
+    }
+  }
+
   const parsed = await parseJsonOrErrorResponse(request, route);
   if ("errorResponse" in parsed) {
     return parsed.errorResponse;
@@ -302,7 +395,7 @@ export async function handleBrokerRequest(
         400
       );
     }
-    if (!isNonEmptyString(codeVerifier, 43, 128)) {
+    if (typeof codeVerifier !== "string" || !PKCE_VERIFIER_REGEX.test(codeVerifier)) {
       logInfo("invalid_exchange_request", route, 400);
       return jsonResponse(
         { error: "invalid_request", error_description: "Missing or invalid `codeVerifier`." },
@@ -366,7 +459,6 @@ export async function handleBrokerRequest(
     );
   }
 
-  // POST /oauth/refresh
   const { refreshToken } = parsed.body;
   if (!isNonEmptyString(refreshToken, 1, 2048)) {
     logInfo("invalid_refresh_request", route, 400);

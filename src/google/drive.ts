@@ -24,9 +24,6 @@ export class DriveApiError extends Error {
   }
 }
 
-/**
- * Fetch user identity and storageQuota from official Google Drive API v3 `about.get`.
- */
 export async function fetchDriveAbout(
   accessToken: string,
   fetchFn: FetchLike = fetch
@@ -50,7 +47,6 @@ export async function fetchDriveAbout(
         apiMessage = errBody.error.message;
       }
     } catch {
-      // Ignore non-JSON error body
     }
 
     if (res.status === 401) {

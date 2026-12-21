@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -33,9 +35,6 @@ export interface AccountRecord {
   updatedAt: string;
 }
 
-/**
- * Normalize a comma-separated group string or array into unique lowercase tags.
- */
 export function normalizeGroups(input?: string | string[]): string[] {
   if (!input) return [];
   const rawList = Array.isArray(input) ? input : input.split(",");
@@ -51,9 +50,6 @@ export function normalizeGroups(input?: string | string[]): string[] {
   return normalized;
 }
 
-/**
- * Filter accounts matching any group in the comma-separated filter (OR logic).
- */
 export function filterAccountsByGroup(
   accounts: AccountRecord[],
   groupFilter?: string
@@ -109,6 +105,18 @@ export function loadStore(): StoreData {
     return emptyStore();
   }
 
+  if (process.platform !== "win32") {
+    try {
+      const mode = statSync(targetPath).mode & 0o077;
+      if (mode !== 0) {
+        console.warn(
+          `Cảnh báo bảo mật: File cấu hình ${targetPath} đang có quyền truy cập quá rộng. Hãy chạy: chmod 600 "${targetPath}"`
+        );
+      }
+    } catch {
+    }
+  }
+
   const raw = readFileSync(targetPath, "utf8");
   let parsed: unknown;
   try {
@@ -134,9 +142,6 @@ export function loadStore(): StoreData {
   };
 }
 
-/**
- * Persist store atomically with strict owner-only directory (0700) and file (0600) permissions.
- */
 export function saveStore(data: StoreData): void {
   const configDir = getConfigDir();
   const storePath = getStorePath();
@@ -146,11 +151,11 @@ export function saveStore(data: StoreData): void {
 
   const tmpPath = path.join(
     configDir,
-    `.store.${process.pid}.${Date.now()}.tmp`
+    `.store.${process.pid}.${randomBytes(12).toString("hex")}.tmp`
   );
   const payload = JSON.stringify(data, null, 2) + "\n";
 
-  writeFileSync(tmpPath, payload, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(tmpPath, payload, { encoding: "utf8", mode: 0o600, flag: "wx" });
   chmodSync(tmpPath, 0o600);
   renameSync(tmpPath, storePath);
   chmodSync(storePath, 0o600);
@@ -205,9 +210,6 @@ export function removeAccountFromStore(
   };
 }
 
-/**
- * Parse downloaded Google Cloud OAuth client secrets JSON (supports `installed` or `web` format).
- */
 export function parseGoogleClientSecretsFile(filePath: string): OAuthConfig {
   const resolved = path.resolve(filePath);
   if (!existsSync(resolved)) {
